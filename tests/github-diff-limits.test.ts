@@ -1,10 +1,10 @@
 import { journalState } from './database-fixtures'
 import { run, transportClient } from './effect-fixtures'
 import { expect, it } from 'vitest'
-import { workspace } from './fixtures'
+import { remoteWorkspace } from './fixtures'
 import { HttpError } from '../src/main/http'
 it('finishes remote acquisition when GitHub refuses an old PR diff with 406', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     try {
         app.remote.github = true
         {
@@ -38,7 +38,7 @@ it('finishes remote acquisition when GitHub refuses an old PR diff with 406', as
     }
 })
 it('does not reuse an old comparison fingerprint when a changed PR diff returns 406', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     try {
         app.remote.github = true
         {

@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads'
-import { createRequire } from 'node:module'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import { sourceWorkerUrl } from './source-worker'
 import type { JournalEngine } from './engine'
 import { DatabaseError, type Configuration } from './types'
 type Operation = Exclude<keyof JournalEngine, 'close'>
@@ -21,15 +21,9 @@ export class DatabaseWorker {
         base: string,
         private readonly onStall?: () => void
     ) {
-        let file = new URL('./database-worker.js', base)
-        if (new URL(base).pathname.endsWith('.ts')) {
-            const require = createRequire(base)
-            const loader = pathToFileURL(require.resolve('tsx/esm/api').replace(/index\.cjs$/, 'index.mjs')).href
-            const source = new URL('./database-worker.ts', base).href
-            file = new URL(
-                `data:text/javascript,${encodeURIComponent(`import {tsImport} from ${JSON.stringify(loader)};await tsImport(${JSON.stringify(source)},import.meta.url);`)}`
-            )
-        }
+        const file = new URL(base).pathname.endsWith('.ts')
+            ? sourceWorkerUrl(base)
+            : new URL('./database-worker.js', base)
         this.worker = new Worker(file, {
             workerData: {
                 path,

@@ -2,7 +2,7 @@ import { gitConfiguration } from '../src/shared/activity-history'
 import type { Activity } from '../src/shared/model'
 import { journalState } from './database-fixtures'
 import { run } from './effect-fixtures'
-import { expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { commandSchema } from '../src/shared/model'
 import { workspace } from './fixtures'
 import type { Repository } from '../src/shared/model'
@@ -91,7 +91,7 @@ it('extends only targeted active repositories and never moves an earlier history
     }
 })
 
-it('reprojects cached history in durable bounded pages when the date range expands', async () => {
+async function retainedHistory() {
     const app = await workspace()
     const repo: Repository = {
         id: app.repository.id,
@@ -141,9 +141,25 @@ it('reprojects cached history in durable bounded pages when the date range expan
             historyTimezone: app.store.config.settings.timezone,
             configuration
         })
+        return { app, repo, key, ids: items.map((item) => item.id) }
+    } catch (error) {
+        await app.close()
+        throw error
+    }
+}
+describe('retained Git history', () => {
+    let history: Awaited<ReturnType<typeof retainedHistory>>
+    beforeAll(async () => {
+        history = await retainedHistory()
+    })
+    afterAll(async () => {
+        await history?.app.close()
+    })
+    it('reprojects cached history in durable bounded pages when the date range expands', async () => {
+        const { app, repo, key, ids } = history
         await app.store.saveRepository({ ...repo, trackingStart: '2020-01-01' })
         await run(app.service.refresh({ source: 'git' }))
-        const firstPage = (await journalState(app.store)).activities.map((activity) => activity.id)
+        const firstPage = (await app.store.activities(repo.id)).map((activity) => activity.id)
         expect(firstPage).toHaveLength(2000)
         const reopened = await JournalDatabase.open(join(app.directory, 'tracking.sqlite'))
         try {
@@ -155,12 +171,9 @@ it('reprojects cached history in durable bounded pages when the date range expan
             await reopened.close()
         }
         await run(app.service.refresh({ source: 'git' }))
-        expect((await journalState(app.store)).activities.map((item) => item.id)).toEqual(
-            expect.arrayContaining(items.map((item) => item.id))
-        )
+        const imported = new Set((await app.store.activities(repo.id)).map((item) => item.id))
+        expect(ids.filter((id) => !imported.has(id))).toEqual([])
         expect((await app.store.acquisitionCheckpoint(key))?.historyProjection).toBeUndefined()
         expect((await app.store.acquisitionCheckpoint(key))?.historySince).toBe('2020-01-01')
-    } finally {
-        await app.close()
-    }
+    })
 })
