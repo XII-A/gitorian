@@ -1,6 +1,6 @@
 /* oxlint-disable jsx-a11y/no-noninteractive-tabindex -- The scrollable image region needs keyboard focus for zoom and navigation. */
 import * as Modal from '@radix-ui/react-dialog'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Download, Minus, Plus, Minimize2, X } from 'lucide-react'
 import { FloatingButtonGroup } from './components/arc/floating-button-group/floating-button-group'
 import { imageURL } from '../shared/images'
@@ -34,6 +34,8 @@ export function ImageLightbox({
     const dragged = useRef(false)
     const anchor = useRef<{ x: number; y: number; fractionX: number; fractionY: number } | undefined>(undefined)
     const image = images[index]
+    const statusId = useId()
+    const caption = image.alt.trim()
     const fit =
         natural.width && size.width && size.height
             ? Math.min(1, size.width / natural.width, size.height / natural.height)
@@ -132,6 +134,7 @@ export function ImageLightbox({
                         role="region"
                         tabIndex={0}
                         aria-label="Image. Use plus and minus to zoom, arrow keys to navigate, and Escape to close."
+                        aria-describedby={statusId}
                         data-zoomed={scale > fit || undefined}
                         onClickCapture={(event) => {
                             if (event.detail > 0 && dragged.current) {
@@ -175,6 +178,7 @@ export function ImageLightbox({
                                 type="button"
                                 className="journal-lightbox-image"
                                 aria-label={scale > fit ? 'Fit image to screen' : 'Zoom into image'}
+                                aria-describedby={caption ? statusId : undefined}
                                 style={{ width: natural.width * scale, height: natural.height * scale }}
                                 onClick={(event) => {
                                     applyZoom(
@@ -273,8 +277,9 @@ export function ImageLightbox({
                             ]}
                         />
                     </div>
-                    <span className="sr-only" role="status">
+                    <span id={statusId} className="sr-only" role="status">
                         Image {index + 1} of {images.length}
+                        {caption && `. ${caption}`}
                     </span>
                 </Modal.Content>
             </Modal.Portal>
