@@ -155,6 +155,7 @@ function JournalCommands({
                     activity.kind,
                     activity.kind === 'commit' ? '' : 'pr pull request merge request',
                     number ? `#${number}` : '',
+                    number && activity.remoteSource?.provider === 'gitlab' ? `!${number}` : '',
                     activity.sha ?? '',
                     ...activity.branches
                 ],

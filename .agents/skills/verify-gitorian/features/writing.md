@@ -44,6 +44,8 @@ The journey clears the template with native selection/typing, chooses Checklist 
 
 Preconditions: `pnpm build`. `pnpm smoke` runs `tools/desktop-smoke.mjs` against temporary repositories and an isolated profile. It drives real writing before explicitly switching to the sample workspace. Use the existing source as the executable journey and keep its real/sample phases distinct.
 
+The citation diagnostic includes a cached GitLab merge request. Search its native reference, such as `!127`, in the command palette and check the highlighted result.
+
 - **Start:** `.hub-hero-action button` creates or resumes the weekly draft. `[aria-label="Journal breadcrumb"]` returns to the hub.
 - **Type/save:** focus `[aria-label="Journal body"]`; `webContents.insertText('The draft survives a restart.')` exercises real input. Wait for a real IPC draft result containing that text, reload the workspace, and require the rendered text to survive.
 - **Recovery:** the existing harness injects a newer recovery record as explicit fault setup, then reloads and observes recovered text. This is recovery coverage, not user input.
