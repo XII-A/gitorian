@@ -223,6 +223,9 @@ it('finds old unlinked entries in bounded history without sending document bodie
         expect((await database.entryHistory('', first.next)).items).toHaveLength(5)
         const found = await database.entryHistory('recovered lesson')
         expect(found.items.map((item) => item.id)).toEqual(['notion:entry-54'])
+        expect((await database.entryHistory('Jan 1')).items.map((item) => item.id)).toEqual(
+            first.items.map((item) => item.id)
+        )
         expect((await database.entry('notion:entry-54'))?.body).toBeDefined()
         for (let index = 0; index < 60; index++) {
             const week = new Date(Date.UTC(2021, 0, 4 + index * 7)).toISOString().slice(0, 10)
@@ -278,6 +281,8 @@ it('searches durable local writing and prefers it over linked publication snapsh
         localId = history.items[0].id
         expect(history.items[0]).not.toHaveProperty('body')
         expect((await database.entry(localId))?.week).toBe(draft.week)
+        expect((await database.entryHistory('  OCT 26  ')).items.map((item) => item.id)).toEqual([localId])
+        expect((await database.entryHistory('2026-10-26')).items.map((item) => item.id)).toEqual([localId])
         expect((await database.entry(localId))?.url).toBe('https://notion.so/example')
         expect((await database.entryHistory('obsolete')).items).toEqual([])
         expect((await database.entryHistory('')).items).toHaveLength(2)

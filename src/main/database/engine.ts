@@ -26,6 +26,7 @@ import type {
     State
 } from '../../shared/model'
 import { localDate } from '../../shared/model'
+import { formatEntryShortDate } from '../../shared/entry-date'
 import { plainText, toNotion } from '../../shared/notion-format'
 import { gitConfiguration, contributionConfiguration } from '../../shared/activity-history'
 import { imageIds } from '../../shared/images'
@@ -72,6 +73,9 @@ export class JournalEngine {
             this.native.function('journal_text', { deterministic: true }, (body) => plainText(JSON.parse(String(body))))
             this.native.function('journal_lower', { deterministic: true }, (text) =>
                 String(text).toLocaleLowerCase('en-US')
+            )
+            this.native.function('journal_entry_date', { deterministic: true }, (date) =>
+                formatEntryShortDate(String(date)).toLowerCase()
             )
             // The new release file has one baseline; an unrelated/old schema is never rewritten.
             const tables = this.native
@@ -1472,6 +1476,7 @@ export class JournalEngine {
             : undefined
     }
     entryHistory(query: string, cursor?: { date: string; id: string }) {
+        const search = query.trim().toLocaleLowerCase('en-US')
         // Deduplicate before searching: old remote wording must not match a newer local document.
         // Body parsing stays in the worker; only the bounded summaries cross the interface.
         const rows = this.db.all<{ id: string; title: string; date: string; excerpt: string }>(sql`
@@ -1489,7 +1494,7 @@ export class JournalEngine {
                 WHERE NOT EXISTS (SELECT 1 FROM drafts WHERE publishedEntryId = entries.id)
             )
             SELECT id, title, date, excerpt FROM history
-            WHERE instr(searchText, ${query.trim().toLocaleLowerCase('en-US')}) > 0
+            WHERE (instr(searchText, ${search}) > 0 OR instr(journal_entry_date(date), ${search}) > 0)
                 ${cursor ? sql`AND (date < ${cursor.date} OR (date = ${cursor.date} AND id < ${cursor.id}))` : sql``}
             ORDER BY date DESC, id DESC LIMIT 51
         `)

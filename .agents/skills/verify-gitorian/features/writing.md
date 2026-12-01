@@ -101,6 +101,8 @@ Flags are not offered: the catalog excludes the Flags category before building s
 
 Exercise local and remote pagination, body search, pending reads, focus return, exact-week editing and autosave after reopening. Database tests cover linked-empty deduplication, locale search and image references.
 
+From **Entries**, search for the date printed beside an entry, such as `Oct 26`, and open its result. Repeat with the ISO date. Check local writing and an unlinked Notion entry seeded in the disposable profile.
+
 ## Multilingual direction
 
 Review multilingual writing and clipboard behavior with an isolated journal profile.
