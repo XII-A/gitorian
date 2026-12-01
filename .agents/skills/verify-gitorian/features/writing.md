@@ -89,6 +89,8 @@ After a simulated failure, check that autosave offers one retry toast and preser
 
 Type `:rocket` and select with Enter. Open `/emoji`, search, use the category tabs and check Recent after reopening. Check Escape, footer scrolling and saved text.
 
+In a fresh renderer, open a saved entry from **Entries** and confirm the emoji atlas isn't requested. Open an editable draft and confirm the atlas is requested and the picker still works.
+
 The grid retains its rows and uses browser-native `content-visibility: auto` with fixed row geometry. A bundled lossless glyph atlas avoids cold color-font shaping and painting when scrolling. Insertion still writes Unicode text. Regenerate the atlas on Windows with `node tools/generate-emoji-atlas.mjs` after updating gemoji. The generator owns and removes a disposable Electron profile.
 
 Review cold opening and scroll performance using the real picker.
