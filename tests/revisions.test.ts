@@ -3,7 +3,7 @@ import { journalState } from './database-fixtures'
 import { run } from './effect-fixtures'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { coveredEntries, inbox } from '../src/shared/model'
-import { journal, patch, workspace } from './fixtures'
+import { journal, patch, remoteWorkspace, workspace } from './fixtures'
 import { weekOf } from '../src/shared/model'
 // Keep the live refresh timestamps and historical remote fixtures in the same week.
 beforeEach(() => {
@@ -11,10 +11,19 @@ beforeEach(() => {
     vi.setSystemTime(new Date('2026-10-08T12:00:00Z'))
 })
 afterEach(() => vi.useRealTimers())
+async function githubWorkspace(create = remoteWorkspace) {
+    const app = await create()
+    app.remote.github = true
+    // Model a provider round trip on the same clock as the refresh and quota windows.
+    app.remote.beforeRequest = () => {
+        vi.setSystemTime(Date.now() + 200)
+        return Promise.resolve()
+    }
+    return app
+}
 it('pins a selected PR revision and leaves later changes uncovered', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace()
     try {
-        app.remote.github = true
         await app.store.saveRepository({
             ...app.repository,
             emails: [...app.repository.emails, 'second@example.com'],
@@ -54,9 +63,8 @@ it('pins a selected PR revision and leaves later changes uncovered', async () =>
     }
 })
 it('retains published coverage after an equivalent PR rewrite', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace()
     try {
-        app.remote.github = true
         await app.store.saveRepository({
             ...app.repository,
             emails: [...app.repository.emails, 'second@example.com'],
@@ -82,9 +90,8 @@ it('retains published coverage after an equivalent PR rewrite', async () => {
     }
 })
 it('does not infer whole-PR coverage from commits and suppresses a known integration duplicate', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace(workspace)
     try {
-        app.remote.github = true
         app.remote.merged = true
         {
             app.repository.emails.push('second@example.com')
@@ -164,9 +171,8 @@ it('resumes a verified partial Notion save without creating a second page and ma
     }
 })
 it('loads and caches remote authored commit diffs when the object is absent locally', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace(workspace)
     try {
-        app.remote.github = true
         {
             app.repository.emails.push('second@example.com')
             await app.store.saveRepository(app.repository)
@@ -187,9 +193,8 @@ it('loads and caches remote authored commit diffs when the object is absent loca
     }
 })
 it('does not import newly discovered old PR work as fresh but detects later net changes with old author dates', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace()
     try {
-        app.remote.github = true
         app.remote.authorDate = '2025-01-01T12:00:00Z'
         {
             app.repository.trackingStart = '2026-10-05'
@@ -240,9 +245,8 @@ it('keeps edits made after an uncertain save editable when the earlier captured 
     }
 })
 it('conservatively surfaces changed references for old PRs whose patches cannot be compared', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace()
     try {
-        app.remote.github = true
         app.remote.authorDate = '2025-01-01T12:00:00Z'
         app.remote.patch = 'Binary files a/image.png and b/image.png differ'
         {
@@ -268,12 +272,11 @@ it('conservatively surfaces changed references for old PRs whose patches cannot 
     }
 })
 it('identifies an old cached patch after a failed refresh rather than presenting it as the new revision', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace()
     try {
-        app.remote.github = true
         // These are separate refreshes, not an instantaneous quota burst.
         vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh' }))
+        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
         const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
         await run(app.service.handle({ type: 'details', activityId: pr.id }))
         const cachedRevision = (await app.store.activity(pr.id))!.diffRevision
@@ -281,7 +284,7 @@ it('identifies an old cached patch after a failed refresh rather than presenting
         app.remote.failDiff = true
         // These are separate refreshes, not an instantaneous quota burst.
         vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh' }))
+        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
         expect((await app.store.activity(pr.id))!.revision).toBeUndefined()
         expect((await app.store.activity(pr.id))!.diffRevision).toBe(cachedRevision)
         expect((await journalState(app.store)).diffs[pr.id]).toContain('+new')
@@ -292,12 +295,11 @@ it('identifies an old cached patch after a failed refresh rather than presenting
     }
 })
 it('compares the final integration patch separately from the covered pre-merge PR snapshot', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace()
     try {
-        app.remote.github = true
         // These are separate refreshes, not an instantaneous quota burst.
         vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh' }))
+        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
         const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
         await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
         await run(
@@ -313,7 +315,7 @@ it('compares the final integration patch separately from the covered pre-merge P
         app.remote.finalPatch = patch.replace('+new', '+resolved during integration')
         // These are separate refreshes, not an instantaneous quota burst.
         vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh' }))
+        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
         expect(coveredEntries(await journalState(app.store), (await app.store.activity(pr.id))!)).toEqual([])
         expect((await app.store.activity(pr.id))!.head).toBe('c'.repeat(40))
         expect((await journalState(app.store)).diffs[pr.id]).toContain('+resolved during integration')
@@ -323,12 +325,11 @@ it('compares the final integration patch separately from the covered pre-merge P
     }
 })
 it('retains the whole PR patch and uncertain coverage for an unproven linear merge range', async () => {
-    const app = await workspace()
+    const app = await githubWorkspace()
     try {
-        app.remote.github = true
         // These are separate refreshes, not an instantaneous quota burst.
         vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh' }))
+        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
         const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
         await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
         await run(
@@ -345,7 +346,7 @@ it('retains the whole PR patch and uncertain coverage for an unproven linear mer
         app.remote.finalPatch = patch.replace('+new', '+last rebased commit only')
         // These are separate refreshes, not an instantaneous quota burst.
         vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh' }))
+        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
         await run(app.service.handle({ type: 'details', activityId: pr.id }))
         expect((await journalState(app.store)).diffs[pr.id]).toBe(patch)
         expect((await app.store.activity(pr.id))!.fingerprint).toBeUndefined()

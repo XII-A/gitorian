@@ -133,6 +133,7 @@
         "electron": "44.5.1",
         "electron-builder": "26.15.3",
         "electron-vite": "5.0.0",
+        "esbuild": "0.28.2",
         "eslint-plugin-unused-imports": "4.4.1",
         "gemoji": "^8.1.0",
         "hast-util-from-html": "^2.0.3",

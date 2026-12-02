@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { JournalDatabase } from '../src/main/journal-database'
+import { remoteConfiguration } from '../src/shared/provider-accounts'
+import { weekOf, type Repository } from '../src/shared/model'
 import type { NotionBlock } from '../src/shared/notion-format'
 const execute = promisify(execFile)
 const gitAt =
@@ -30,7 +32,7 @@ let templateDirectory: string | undefined
 async function createGitTemplate() {
     templateDirectory = await mkdtemp(join(tmpdir(), 'gitorian-git-template-'))
     const git = gitAt(templateDirectory)
-    await git('init', '-b', 'development')
+    await git('init', '--template=', '-b', 'development')
     await git('config', 'user.name', 'Journal author')
     await git('config', 'user.email', 'first@example.com')
     await writeFile(join(templateDirectory, 'work.txt'), 'initial\n')
@@ -109,6 +111,37 @@ export async function journal(
         }
     }
 }
+async function connectRepository(app: Awaited<ReturnType<typeof journal>>, local: Omit<Repository, 'remote'>) {
+    const repository = { ...local, remote: 'https://github.com/example/project.git' }
+    await app.store.saveRepository(repository)
+    const account = app.store.config.accounts[0]
+    await app.store.assignProviderAccount(repository.id, remoteConfiguration(repository), {
+        accountId: account.id,
+        accountGeneration: account.generation,
+        assignment: 'automatic'
+    })
+    return { ...app, repository: app.store.config.repositories.find((item) => item.id === repository.id)! }
+}
+export async function remoteWorkspace() {
+    const app = await journal()
+    try {
+        return await connectRepository(app, {
+            id: randomUUID(),
+            name: 'project',
+            path: '',
+            base: 'development',
+            emails: ['first@example.com'],
+            trackingStart: weekOf(new Date(), app.store.config.settings),
+            available: false,
+            removed: false,
+            branches: [],
+            branchBases: {}
+        })
+    } catch (error) {
+        await app.close()
+        throw error
+    }
+}
 export async function workspace(recovery?: RecoveryAdmission) {
     const app = await journal(undefined, recovery)
     const git = gitAt(app.directory)
@@ -117,18 +150,7 @@ export async function workspace(recovery?: RecoveryAdmission) {
         // Each scenario still owns its checkout, SQLite store, and transport state.
         await cp(await (gitTemplate ??= createGitTemplate()), app.directory, { recursive: true })
         await run(app.service.addRepository(app.directory))
-        const repository = app.store.config.repositories[0]
-        repository.remote = 'https://github.com/example/project.git'
-        repository.accountId = app.store.config.accounts[0].id
-        repository.accountGeneration = 1
-        await app.store.saveRepository(repository)
-        const { remoteConfiguration } = await import('../src/shared/provider-accounts')
-        await app.store.assignProviderAccount(repository.id, remoteConfiguration(app.store.config.repositories[0]), {
-            accountId: repository.accountId,
-            accountGeneration: 1,
-            assignment: 'automatic'
-        })
-        return { ...app, git, repository }
+        return { ...(await connectRepository(app, app.store.config.repositories[0])), git }
     } catch (error) {
         await app.close()
         throw error

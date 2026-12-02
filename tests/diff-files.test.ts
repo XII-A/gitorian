@@ -2,7 +2,7 @@ import { journalState } from './database-fixtures'
 import { run } from './effect-fixtures'
 import { expect, it } from 'vitest'
 import { filesFromDiff } from '../src/main/diff-files'
-import { patch, workspace } from './fixtures'
+import { patch, remoteWorkspace } from './fixtures'
 it('derives changed-file names and statuses from text and metadata patches', () => {
     const files = filesFromDiff(
         patch +
@@ -28,7 +28,7 @@ it('uses metadata fallback for unavailable or ambiguous patch paths', () => {
     expect(filesFromDiff('')).toEqual([])
 })
 it('opens a PR diff without file-list requests and reuses its files in hub details', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     try {
         app.remote.github = true
         {
@@ -54,7 +54,7 @@ it('opens a PR diff without file-list requests and reuses its files in hub detai
     }
 })
 it('keeps metadata-only PR details independent of patch download', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     try {
         app.remote.github = true
         {
