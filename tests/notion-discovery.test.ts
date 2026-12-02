@@ -1,6 +1,6 @@
 import { deferred } from './deferred'
 import { run, notionClient, transportClient } from './effect-fixtures'
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { http } from 'msw'
 import { setupServer } from 'msw/node'
 import type { NotionDiscoveryProgress } from '../src/shared/model'
@@ -116,8 +116,15 @@ it('stops after bounded rate-limit retries instead of waiting forever', async ()
     const { notion, requests } = await discovery(() =>
         Response.json({}, { status: 429, headers: { 'Retry-After': '1' } })
     )
-    await expect(run(notion.accessiblePages())).rejects.toMatchObject({ status: 429 })
-    expect(requests).toEqual(['search', 'search', 'search', 'search'])
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }).setTimerTickMode('nextTimerAsync')
+    try {
+        const start = Date.now()
+        await expect(run(notion.accessiblePages())).rejects.toMatchObject({ status: 429 })
+        expect(requests).toEqual(['search', 'search', 'search', 'search'])
+        expect(Date.now() - start).toBeGreaterThanOrEqual(3000)
+    } finally {
+        vi.useRealTimers()
+    }
 })
 async function fixture(pages: object[], ancestors: Record<string, object | number>) {
     return discovery(async (path, request) => {

@@ -14,7 +14,7 @@ import { run, journalClient, githubClient, transportClient } from './effect-fixt
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { Repository } from '../src/shared/model'
 import { WorkQueue } from '../src/main/work-queue'
-import { journal, workspace, transport } from './fixtures'
+import { journal, remoteWorkspace, workspace, transport } from './fixtures'
 import { JournalDatabase } from '../src/main/journal-database'
 import { join } from 'node:path'
 import * as gitModule from '../src/main/git'
@@ -268,7 +268,7 @@ it('stops before enriching old unrelated PR history', async () => {
     expect(requests).toHaveLength(1)
 })
 it('reconsiders completed GitHub coverage when the journal timezone changes', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     try {
         {
             app.repository.trackingStart = '2026-10-05'
@@ -631,7 +631,7 @@ it('indexes only new commit bodies after ref changes and updates known branch me
     }
 })
 it('queues and coalesces an explicit source retry behind active acquisition', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     const admitted = deferred<undefined>()
     const { reads, release } = holdPulls(app, () => {
         admitted.resolve(undefined)
@@ -659,7 +659,7 @@ it('queues and coalesces an explicit source retry behind active acquisition', as
 })
 
 it('resumes large PR review history from independently reloaded durable pages without replay', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     let calls = 0
     const client = makeGitHub(<A>(url: string) =>
         Effect.sync(() => {
@@ -728,7 +728,7 @@ it('resumes large PR review history from independently reloaded durable pages wi
 })
 
 it.each(['stop', 'remove'] as const)('reclaims staged contribution slots after %s on a repository', async (change) => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     app.remote.github = true
     const reader = vi.spyOn(app.github, 'activities')
     try {
@@ -774,7 +774,7 @@ it.each(['stop', 'remove'] as const)('reclaims staged contribution slots after %
 })
 
 it('stops the last owned provider read and retains the cancelled checkpoint', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     app.remote.github = true
     let signal: AbortSignal | undefined
     let pending: Promise<void> | undefined
