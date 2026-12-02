@@ -58,7 +58,7 @@ Fixture dates are relative to the run date. Import is setup, not UI-import proof
 
 `activity-filters` changes All days to Wednesday in a Hub dock just wide enough for the initial controls, then returns horizontal scrolling to its start at 320, 480, 630 and 760px. Require the first chip to remain fully reachable (`hub-filter-label-change.json`, `hub-filter-reachability.json`) and the selected day label to fit without truncation (`hub-day-label.json`). The Hub row keeps intrinsic content width with a viewport minimum; do not constrain it to viewport width while centering, which can strand overflowing chips before the scroll origin.
 
-The non-overflowing Hub chip row is centered inside its dock; `hub-filter-spacing.json` records leading/trailing control bounds for manual review. The scroll-return capture also requires `sky-scroll-resume.json` to retain the ready canvas across an offscreen/onscreen cycle. The sky pauses drawing outside the viewport or while the document is hidden, retaining its WebGL resources and cloud clock. Reduced motion, context loss, and unmount still dispose the renderer. Review scroll-return timing manually; the lifecycle check protects against shader/texture recreation at the viewport boundary.
+The first filter chip starts one focus inset from the timeline edge. `hub-filter-spacing.json` records leading/trailing control bounds for manual review. The scroll-return capture also requires `sky-scroll-resume.json` to retain the ready canvas across an offscreen/onscreen cycle. The sky pauses drawing outside the viewport or while the document is hidden, retaining its WebGL resources and cloud clock. Reduced motion, context loss, and unmount still dispose the renderer. Review scroll-return timing manually; the lifecycle check protects against shader/texture recreation at the viewport boundary.
 
 The Hub uses a sticky `HubFilterDock` around the same Arc controls. Its flow sentinel observes the Weekly overview scroll viewport, keeping docking independent of animated geometry. The surface forms below a small top inset; controls stay mounted and stationary. `activity-filters` retains `hub-filters-resting.png` and `hub-filters-docked.png` for manual appearance review and returns to the undocked state. Review rapid scroll reversal and reduced motion manually: reduced motion keeps opacity only. Menus must remain unclipped and keyboard focus must survive docking.
 
@@ -102,7 +102,7 @@ Review startup failure in Hub and workspace. Check keyboard retry, optional diag
 
 The Hub uses the borderless waffle chart with stored activity only. `pnpm verify hub-dialog` captures `repository-waffle.png` using four disposable Git repositories with 18, 11, 7 and 4 commits. The expanded 40-activity timeline retains the desktop sticky-position check and `repository-sticky.png` capture before the existing dialog journey.
 
-The waffle shares the day chart's 260px width and right edge. Its natural-height heading aligns with the activity heading before scrolling; its sticky inset centers it against the filter strip after scrolling. The card has no internal scrollbar or height cap.
+The waffle shares the day chart's 260px width and right edge. Check that the week picker and overview start at the same edge and the timeline has a single gutter before the waffle. Both section titles share a baseline before scrolling; its sticky inset centers it against the filter strip after scrolling. The card has no internal scrollbar or height cap.
 
 ## Large-list performance and identity regressions
 

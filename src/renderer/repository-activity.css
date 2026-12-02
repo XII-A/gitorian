@@ -1,9 +1,10 @@
 .repository-activity {
-    width: min(100%, 260px);
+    width: min(100%, var(--hub-sidebar-width));
     margin-inline-start: auto;
     background: transparent;
 }
 .repository-activity header {
+    min-height: var(--control-height-sm);
     display: flex;
     align-items: center;
 }
@@ -27,11 +28,8 @@
 @media (min-width: 781px) {
     .repository-activity {
         position: sticky;
-        /* Align the natural-height title with the center of the sticky filter strip. */
-        top: min(
-            calc(var(--space-3) + (var(--control-height-sm) + var(--space-2) - var(--text-base) * 1.4) / 2),
-            calc(100dvh - var(--repository-height, 0px) - var(--space-3))
-        );
+        /* Center the heading row against the sticky filter strip, including its padding. */
+        top: min(calc(var(--space-3) + var(--space-1)), calc(100dvh - var(--repository-height, 0px) - var(--space-3)));
     }
 }
 @media (max-width: 780px) {
