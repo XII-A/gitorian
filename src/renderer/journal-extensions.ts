@@ -327,6 +327,7 @@ export const journalExtensions = () => [
     JournalCodeBlock,
     StarterKit.configure({
         blockquote: false,
+        code: { HTMLAttributes: { spellcheck: 'false' } },
         codeBlock: false,
         heading: { levels: [1, 2, 3, 4] },
         link: { openOnClick: false }
