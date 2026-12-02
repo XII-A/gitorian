@@ -1,5 +1,5 @@
 import { deferred } from './deferred'
-import { Effect, Fiber, ManagedRuntime } from 'effect'
+import { Effect, Fiber, ManagedRuntime, TestClock, TestContext } from 'effect'
 import { Http, HttpLive } from '../src/main/http'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { http as route } from 'msw'
@@ -373,18 +373,21 @@ it('retains the account-wide background allowance across rotation and transport 
     )
     try {
         const first = await transportClient(undefined, store)
-        const results = await Promise.allSettled(
-            Array.from({ length: 30 }, (_, i) =>
-                run(
-                    first.request(`https://api.github.com/burst/${i}`, 'old-token', {}, 'json', {
-                        background: true,
-                        accountId: 'account'
-                    })
-                )
-            )
+        const results = await run(
+            Effect.forEach(
+                Array.from({ length: 30 }, (_, i) => i),
+                (i) =>
+                    Effect.either(
+                        first.request(`https://api.github.com/burst/${i}`, 'old-token', {}, 'json', {
+                            background: true,
+                            accountId: 'account'
+                        })
+                    ),
+                { concurrency: 'unbounded' }
+            ).pipe(TestClock.adjustWith('5 seconds'), Effect.provide(TestContext.TestContext))
         )
         expect(requests).toBe(25)
-        expect(results.filter((result) => result.status === 'rejected')).toHaveLength(5)
+        expect(results.filter((result) => result._tag === 'Left')).toHaveLength(5)
         const reopened = await transportClient(undefined, store)
         await expect(
             run(

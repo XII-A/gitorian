@@ -1,3 +1,4 @@
+import { bundleNodeEntry } from './bundle-node-entry'
 import { deferred } from './deferred'
 import { NotionFailure, toNotionError } from '../src/main/notion'
 import { notionClient, run, transportClient } from './effect-fixtures'
@@ -35,30 +36,8 @@ function tokenEndpoint(reply: (request: Request) => Response | Promise<Response>
     return attempts
 }
 it('lets a host exit after provider denial without an explicit connection cancel', async () => {
-    const source = new URL('../src/main/notion-connection.ts', import.meta.url).href
-    const script = `
-        import { NotionConnection, makeNotionConnection } from ${JSON.stringify(source)};
-        import { Effect, Layer, ManagedRuntime, Exit, Cause } from 'effect';
-        const runtime=ManagedRuntime.make(Layer.scoped(NotionConnection,makeNotionConnection({
-            vault:{get:()=>'',set:()=>{}},origin:'https://auth.example.com',fetcher:async()=>new Response('{}'),
-            recovery:{get:()=>undefined,set:()=>{},clear:()=>{}}
-        },{config:{settings:{}},generation:'fixture',setDestination:async()=>{}},()=>({
-            prepareJournal:()=>Effect.fail(new Error('Unexpected setup')),destinationIcon:()=>Effect.succeed(undefined)
-        }))));
-        const connection=await runtime.runPromise(NotionConnection);
-        const started=new URL((await runtime.runPromise(connection.start())).url);
-        const callback=new URL('http://127.0.0.1:'+started.searchParams.get('port')+'/callback/'+started.searchParams.get('nonce'));
-        callback.search=new URLSearchParams({state:'fixture-state',error:'access_denied'}).toString();
-        await (await fetch(callback)).text();
-        const failed=await runtime.runPromiseExit(connection.poll());
-        if(Exit.isSuccess(failed) || !String(Cause.squash(failed.cause)).includes('declined')) throw new Error('Denial was not reported');
-        console.log('denied');
-    `
-    const result = await promisify(execFile)(
-        process.execPath,
-        ['--import', 'tsx', '--input-type=module', '-e', script],
-        { timeout: 10000 }
-    )
+    const host = await bundleNodeEntry('tests/notion-denial-host.mjs')
+    const result = await promisify(execFile)(process.execPath, [host], { timeout: 10000 })
     expect(result.stdout).toContain('denied')
 })
 const config = { origin, clientId: 'public-app', clientSecret: 'server-only-secret', stateSecret: 's'.repeat(48) }
