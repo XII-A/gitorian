@@ -47,10 +47,18 @@
     color: var(--text-secondary);
     text-wrap: pretty;
 }
-.hub-topbar {
-    max-width: 1440px;
+.hub-topbar,
+.hub-content {
+    width: min(960px, calc(100% - var(--hub-page-inset) * 2));
     margin-inline: auto;
-    padding: var(--space-6) var(--space-10);
+}
+.hub-thread {
+    --hub-page-inset: var(--space-10);
+    --hub-column-gap: var(--space-10);
+    --hub-sidebar-width: 260px;
+}
+.hub-topbar {
+    padding-block: var(--space-6);
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -98,10 +106,6 @@
     width: auto;
     padding-inline: var(--space-3);
 }
-.hub-content {
-    width: min(1080px, calc(100% - 80px));
-    margin-inline: auto;
-}
 .hub-hero {
     text-align: center;
     padding: var(--space-12) 0 var(--space-10);
@@ -127,6 +131,7 @@
     margin-top: var(--space-5);
 }
 .hub-section-heading {
+    min-height: var(--control-height-sm);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -222,7 +227,6 @@
 }
 .hub-filters .activity-filter-items {
     min-width: 100%;
-    justify-content: center;
 }
 /* Keep the overflow scrims inside the dock's concentric inner curve. */
 .hub-filters .activity-filter-scroll {
@@ -351,9 +355,6 @@
 .hub-error p {
     margin: 0;
     flex: 1;
-}
-.hub-thread .hub-content {
-    max-width: 960px;
 }
 .hub-thread .hub-hero {
     text-align: start;
@@ -542,16 +543,16 @@
     }
 }
 .hub-thread-summary .hub-stats {
-    flex: 1;
     padding-bottom: 0;
 }
-.hub-thread-summary .hub-chart {
-    width: 260px;
+.hub-thread-layout,
+.hub-summary-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--hub-sidebar-width);
+    gap: var(--hub-column-gap);
 }
 .hub-summary-content {
-    display: flex;
     align-items: center;
-    gap: var(--space-12);
     width: 100%;
     min-width: 0;
 }
@@ -563,18 +564,6 @@
     border: 0;
     background: transparent;
     border-radius: var(--radius-surface);
-}
-@media (max-width: 780px) {
-    .hub-summary-content {
-        flex-direction: column;
-        align-items: stretch;
-        gap: var(--space-6);
-    }
-}
-.hub-thread-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
-    gap: var(--space-10);
 }
 .hub-day {
     display: grid;
@@ -657,9 +646,8 @@
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: var(--space-6);
     }
-    .hub-thread-layout {
-        grid-template-columns: minmax(0, 1fr) 270px;
-        gap: var(--space-6);
+    .hub-thread {
+        --hub-column-gap: var(--space-6);
     }
     .hub-day {
         grid-template-columns: 1fr;
@@ -673,12 +661,13 @@
 }
 @media (max-width: 780px) {
     .hub-topbar {
-        padding: var(--space-5) var(--space-6);
+        padding-block: var(--space-5);
         align-items: start;
     }
-    .hub-content {
-        width: calc(100% - 48px);
+    .hub-thread {
+        --hub-page-inset: var(--space-6);
     }
+    .hub-summary-content,
     .hub-thread-layout {
         grid-template-columns: 1fr;
     }
@@ -688,12 +677,8 @@
         gap: var(--space-5);
     }
     .hub-summary-content {
-        flex-direction: column;
         align-items: stretch;
         gap: var(--space-5);
-    }
-    .hub-thread-summary .hub-chart {
-        width: 100%;
     }
     .hub-thread-layout > aside {
         margin-top: var(--space-6);
@@ -706,10 +691,9 @@
     .hub-topbar {
         flex-wrap: wrap;
         gap: var(--space-4);
-        padding-inline: var(--space-4);
     }
-    .hub-content {
-        width: calc(100% - 32px);
+    .hub-thread {
+        --hub-page-inset: var(--space-4);
     }
     .hub-hero {
         padding-block: var(--space-10) var(--space-8);
