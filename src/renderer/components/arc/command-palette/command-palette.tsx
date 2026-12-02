@@ -35,6 +35,7 @@ export interface CommandPaletteProps {
 const enter: Transition = { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }
 const leave: Transition = { duration: motionTokens.duration.instant, ease: [...motionTokens.ease.standard] }
 const GLIDE_ROWS = 6
+const RESULT_EDGE_FADE = 8
 /** Rows fade out while the rest glide into their place; when the list snaps they leave at once so nothing overlaps the new rows. */
 const rowExit: Variants = { exit: (glide: boolean) => ({ opacity: 0, transition: glide ? leave : { duration: 0 } }) }
 
@@ -238,8 +239,11 @@ export function CommandPalette({
         if (!keyboardMove.current || !viewport || !row) return
         const bounds = viewport.getBoundingClientRect()
         const rect = row.getBoundingClientRect()
-        if (rect.top < bounds.top) viewport.scrollTop -= bounds.top - rect.top
-        else if (rect.bottom > bounds.bottom) viewport.scrollTop += rect.bottom - bounds.bottom
+        // Keep the active row clear of the scroll fades. At either end the viewport clamps the scroll and the fade disappears.
+        const top = bounds.top + RESULT_EDGE_FADE
+        const bottom = bounds.bottom - RESULT_EDGE_FADE
+        if (rect.top < top) viewport.scrollTop -= top - rect.top
+        else if (rect.bottom > bottom) viewport.scrollTop += rect.bottom - bottom
     }, [activeId, inputId])
 
     function choose(item: CommandItem, action = onSelect) {
@@ -375,7 +379,7 @@ export function CommandPalette({
                     layoutScroll
                     viewportRef={viewportRef}
                     maxHeight="min(420px, 55dvh)"
-                    fade={8}
+                    fade={RESULT_EDGE_FADE}
                     viewportStyle={{ overscrollBehaviorY: 'contain' }}
                 >
                     <div
