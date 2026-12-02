@@ -249,6 +249,9 @@
     font-family: var(--font-mono);
     font-size: var(--text-sm);
 }
+.journal-editor .tiptap :not(pre) > code {
+    color: var(--code-token-keyword);
+}
 .journal-editor .tiptap pre {
     padding: var(--space-4);
     overflow-x: auto;

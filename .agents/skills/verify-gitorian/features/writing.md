@@ -131,4 +131,6 @@ For a toggle containing only its single empty placeholder, Backspace returns to 
 
 ## Spelling context menu
 
+In the draft, put a technical identifier in inline code beside ordinary prose. Check that inline code has a distinct foreground and that spelling suggestions are available only in prose. Repeat inside a fenced block and reopen the draft to check that formatting persists.
+
 Use a disposable English profile to review the spelling menu, correcting and learning a word, Shift+F10, focus return and the spellcheck setting.
