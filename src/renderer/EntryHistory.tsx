@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, type Ref, useRef, useState } from 'react'
 import { BookOpen, ChevronRight, LoaderCircle, PencilLine, X } from 'lucide-react'
 import type { Command, EntryPage, Reply, State } from '../shared/model'
+import { formatEntryShortDate } from '../shared/entry-date'
 import { Dialog, DialogClose, DialogContent } from './components/arc/dialog/dialog'
 import { useHistoryMotion } from './use-history-motion'
 import { Drawer, DrawerContent, DrawerTrigger, useDrawerItem } from './components/arc/drawer/drawer'
@@ -202,10 +203,7 @@ export function EntryHistory({
                                                                 }}
                                                             >
                                                                 <span className="history-row-date">
-                                                                    {entryDate(entry.date, {
-                                                                        month: 'short',
-                                                                        day: 'numeric'
-                                                                    })}
+                                                                    {formatEntryShortDate(entry.date)}
                                                                 </span>
                                                                 <span className="history-row-title">
                                                                     <bdi>{entry.title || 'Untitled entry'}</bdi>

@@ -44,6 +44,8 @@ The journey clears the template with native selection/typing, chooses Checklist 
 
 Preconditions: `pnpm build`. `pnpm smoke` runs `tools/desktop-smoke.mjs` against temporary repositories and an isolated profile. It drives real writing before explicitly switching to the sample workspace. Use the existing source as the executable journey and keep its real/sample phases distinct.
 
+The citation diagnostic includes a cached GitLab merge request. Search its native reference, such as `!127`, in the command palette and check the highlighted result.
+
 - **Start:** `.hub-hero-action button` creates or resumes the weekly draft. `[aria-label="Journal breadcrumb"]` returns to the hub.
 - **Type/save:** focus `[aria-label="Journal body"]`; `webContents.insertText('The draft survives a restart.')` exercises real input. Wait for a real IPC draft result containing that text, reload the workspace, and require the rendered text to survive.
 - **Recovery:** the existing harness injects a newer recovery record as explicit fault setup, then reloads and observes recovered text. This is recovery coverage, not user input.
@@ -89,6 +91,8 @@ After a simulated failure, check that autosave offers one retry toast and preser
 
 Type `:rocket` and select with Enter. Open `/emoji`, search, use the category tabs and check Recent after reopening. Check Escape, footer scrolling and saved text.
 
+In a fresh renderer, open a saved entry from **Entries** and confirm the emoji atlas isn't requested. Open an editable draft and confirm the atlas is requested and the picker still works.
+
 The grid retains its rows and uses browser-native `content-visibility: auto` with fixed row geometry. A bundled lossless glyph atlas avoids cold color-font shaping and painting when scrolling. Insertion still writes Unicode text. Regenerate the atlas on Windows with `node tools/generate-emoji-atlas.mjs` after updating gemoji. The generator owns and removes a disposable Electron profile.
 
 Review cold opening and scroll performance using the real picker.
@@ -101,6 +105,8 @@ Flags are not offered: the catalog excludes the Flags category before building s
 
 Exercise local and remote pagination, body search, pending reads, focus return, exact-week editing and autosave after reopening. Database tests cover linked-empty deduplication, locale search and image references.
 
+From **Entries**, search for the date printed beside an entry, such as `Oct 26`, and open its result. Repeat with the ISO date. Check local writing and an unlinked Notion entry seeded in the disposable profile.
+
 ## Multilingual direction
 
 Review multilingual writing and clipboard behavior with an isolated journal profile.
@@ -108,6 +114,7 @@ Review multilingual writing and clipboard behavior with an isolated journal prof
 - Type Arabic and Turkish text, add checklists and check direction after reopening.
 - Copy complete blocks and inline text. Check that complete blocks preserve their direction policy and inline text inherits its destination.
 - Import an image and write a multiline caption. Check direction, focus return and retained content.
+- Open the viewer from a draft and from a previous entry. The image stage exposes its position and caption, and the zoom button retains its action name with the caption as its description. Move between captioned and uncaptioned images with the arrow keys, then press Escape and check focus return.
 - `tests/journal-database.test.ts` owns unchanged remote projection preserving exact local policy, genuine remote body replacement and stale-refresh rejection. Existing journal publishing scenarios exercise lost-response confirmation and durable local direction. Run `pnpm verify publishing` for simulated HTTP publishing feedback and independent storage evidence.
 
 Manually inspect Arabic shaping, quote/toggle placement, marker sides, long mixed paragraphs, title alignment and captions at narrow widths. Writing is automatic with no document, block or caption direction controls. Imported and saved direction policies must still round-trip. Automatic means first strong character. Notion's interface currently cannot preserve forced direction remotely, so do not claim a remote override round trip. Interface translation, language-specific search and spellcheck are outside this feature.

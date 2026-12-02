@@ -13,10 +13,24 @@ const profile = join(process.env.GITORIAN_VERIFY_STATE, 'profile')
 app.setPath('userData', profile)
 seedWindowedProfile(app.getPath('userData'))
 const { sampleState } = await tsImport('../tests/workspace-fixture.ts', import.meta.url)
+const { remoteConfiguration } = await tsImport('../src/shared/provider-accounts.ts', import.meta.url)
 const week = '2026-10-05'
 /** @type {import('../src/shared/model').State} */
 const fixture = sampleState(week)
 const activity = fixture.activities[0]
+const mergeRequest = fixture.activities[15]
+const gitlabRepository = fixture.repositories.find((repository) => repository.id === mergeRequest.repositoryId)
+assert(gitlabRepository)
+gitlabRepository.remote = 'https://gitlab.com/gitorian-example/mobile-app'
+mergeRequest.url = `${gitlabRepository.remote}/-/merge_requests/127`
+mergeRequest.remoteSource = {
+    provider: 'gitlab',
+    host: 'gitlab.com',
+    path: 'gitorian-example/mobile-app',
+    number: 127,
+    eventId: mergeRequest.id,
+    configuration: remoteConfiguration(gitlabRepository)
+}
 fixture.activities[2].title =
     'Mirror survey builder toolbar for RTL ' + 'with extended multilingual labels '.repeat(7).trim()
 fixture.repositories[0].remote = ''
@@ -228,6 +242,17 @@ app.once('browser-window-created', (_, win) => {
                 js(
                     "document.getElementById(document.activeElement.getAttribute('aria-activedescendant'))?.querySelector('[title]')?.title"
                 )
+            await showPicker()
+            await wc.insertText('!127')
+            await until(
+                async () => (await activeLabel()) === mergeRequest.title,
+                'GitLab merge request search missed !127'
+            )
+            await key('Escape')
+            await until(
+                () => js("document.activeElement.matches('.tiptap')"),
+                'Search did not return focus to the draft'
+            )
             await showPicker()
             await pause(400)
             await capture('palette-open')
@@ -486,7 +511,16 @@ app.once('browser-window-created', (_, win) => {
                 'Reduced-motion dismissal did not restore focus'
             )
             wc.debugger.detach()
-            writeFileSync(join(output, 'journey.json'), JSON.stringify({ passed: true, title, opened }))
+            await win.loadURL(wc.getURL().split('?')[0] + '?week=' + week)
+            await until(() => js("!!document.querySelector('.hub-hero-action button')"), 'The week did not load in Hub')
+            await showPicker()
+            await wc.insertText('!127')
+            await until(async () => (await activeLabel()) === mergeRequest.title, 'Hub search missed !127')
+            await key('Escape')
+            writeFileSync(
+                join(output, 'journey.json'),
+                JSON.stringify({ passed: true, title, opened, gitlabReference: '!127' })
+            )
             win.close()
         } catch (error) {
             console.error(error)

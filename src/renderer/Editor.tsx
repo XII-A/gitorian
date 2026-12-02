@@ -182,16 +182,17 @@ export const Editor = memo(function Editor({
     const [emojiHistory, setEmojiHistory] = useState<EmojiUse[]>([])
     const emojiHistoryRef = useRef<EmojiUse[]>([])
     useEffect(() => {
+        if (readOnly) return
         const glyphs = new Image()
         glyphs.src = new URL('./assets/emoji-atlas.webp', import.meta.url).href
         void glyphs.decode().catch(() => undefined)
         const history = readEmojiHistory()
         emojiHistoryRef.current = history
         setEmojiHistory(history)
-    }, [])
+    }, [readOnly])
     const emojiResults = useMemo(
-        () => findEmoji(menu?.query ?? '', emojiCategory, emojiHistory),
-        [menu?.query, emojiCategory, emojiHistory]
+        () => (menu?.emoji ? findEmoji(menu.query, emojiCategory, emojiHistory) : []),
+        [menu?.emoji, menu?.query, emojiCategory, emojiHistory]
     )
     const [active, setActive] = useState(0)
     const activeRef = useRef(0)

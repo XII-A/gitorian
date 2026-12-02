@@ -226,6 +226,17 @@ h1 > span {
     margin: 56px 0 0;
     width: 100%;
 }
+@media (prefers-reduced-motion: no-preference) {
+    .journal-figure {
+        animation: journal-entrance 240ms var(--ease-standard);
+    }
+}
+@keyframes journal-entrance {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+}
 .journal-frame {
     overflow: hidden;
     padding: 8px;
