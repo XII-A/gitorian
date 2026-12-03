@@ -284,17 +284,35 @@ app.once('browser-window-created', (_, win) => {
                 async () => (await js(`${results}.scrollTop`)) > beforeDrag,
                 'Dragging the overlay thumb did not move results'
             )
-            await key('End')
-            const visibleActive = () =>
+            const activeRowEdges = () =>
                 js(`(() => {
                 const input=document.querySelector('[role=dialog] input')
-                const rect=document.getElementById(input.getAttribute('aria-activedescendant')).getBoundingClientRect()
-                const bounds=${results}.getBoundingClientRect()
-                return input === document.activeElement && rect.top >= bounds.top-1 && rect.bottom <= bounds.bottom+1
+                const row=document.getElementById(input.getAttribute('aria-activedescendant'))
+                const viewport=${results}
+                const rect=row.getBoundingClientRect()
+                const bounds=viewport.getBoundingClientRect()
+                const style=getComputedStyle(viewport)
+                return {
+                    index:[...viewport.querySelectorAll('[role=option]')].indexOf(row),
+                    top:rect.top-bounds.top-parseFloat(style.getPropertyValue('--fade-top')),
+                    bottom:bounds.bottom-rect.bottom-parseFloat(style.getPropertyValue('--fade-bottom')),
+                    inputFocused:input === document.activeElement
+                }
             })()`)
-            assert.ok(await visibleActive())
+            const assertActiveVisible = async (keyName, expectedIndex) => {
+                const edges = await activeRowEdges()
+                assert.equal(edges.index, expectedIndex, `${keyName} selected the wrong result`)
+                assert.ok(edges.inputFocused, `${keyName} moved focus out of search`)
+                assert.ok(
+                    edges.top >= -1 && edges.bottom >= -1,
+                    `${keyName} clipped the result: ${JSON.stringify(edges)}`
+                )
+            }
+            const countOptions = () => js(`${results}.querySelectorAll('[role=option]').length`)
+            await key('End')
+            await assertActiveVisible('Workspace End', (await countOptions()) - 1)
             await key('Home')
-            assert.ok(await visibleActive())
+            await assertActiveVisible('Workspace Home', 0)
             assert.equal(await searchTop(), fixedTop)
             await wc.insertText('zzzzzzzzzz')
             await until(
@@ -513,6 +531,19 @@ app.once('browser-window-created', (_, win) => {
             wc.debugger.detach()
             await win.loadURL(wc.getURL().split('?')[0] + '?week=' + week)
             await until(() => js("!!document.querySelector('.hub-hero-action button')"), 'The week did not load in Hub')
+            await showPicker()
+            await pause(400)
+            const hubOptions = await countOptions()
+            assert.ok(await js(`${results}.scrollHeight > ${results}.clientHeight`), 'Hub results must overflow')
+            for (let index = 1; index < hubOptions; index++) await key('Down')
+            await assertActiveVisible('Hub ArrowDown', hubOptions - 1)
+            await capture('palette-hub-last-result')
+            await key('Home')
+            await assertActiveVisible('Hub Home', 0)
+            await key('End')
+            await assertActiveVisible('Hub End', hubOptions - 1)
+            await key('Escape')
+            await until(() => js("!document.querySelector('[role=dialog]')"), 'Hub palette did not close')
             await showPicker()
             await wc.insertText('!127')
             await until(async () => (await activeLabel()) === mergeRequest.title, 'Hub search missed !127')

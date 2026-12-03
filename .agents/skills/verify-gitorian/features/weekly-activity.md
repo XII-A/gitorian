@@ -6,6 +6,8 @@ Review the selected week's work, load older history, and recover failed sources 
 
 In a populated week, click a day bar twice and confirm the day chip and rows filter then reset. Repeat with a repository legend button and a waffle cell. Use arrows and Enter or Space to select a chart category by keyboard. Check the Hub entry action against an untouched week, saved writing and a publication. Open the palette and compare shortcut badges with the resulting actions. Try Alt+Left and Alt+Right with and without editor focus, F5 to refresh, Ctrl+, for Settings and Ctrl+\ for Workspace focus. Use Command in place of Ctrl on macOS. Hover Refresh and Focus to check the bottom tooltip and pill.
 
+Run `pnpm verify citations` for Hub command palette scrolling. With more results than fit, open Ctrl/Cmd+K, use Down Arrow to reach the last result, then use Home and End. Check that each selected row is fully visible outside the scroll fades and that focus stays in search.
+
 ## Missing local repositories
 
 Build, import a disposable Git repository and move its folder to simulate an unavailable source.
