@@ -39,6 +39,7 @@ if (
         'notion',
         'onboarding',
         'onboarding-disclosure',
+        'pr-week',
         'inspector-tabs',
         'line-statistics',
         'window-chrome',
@@ -52,7 +53,7 @@ if (
     process.argv.length !== 3
 ) {
     console.error(
-        'Usage: pnpm verify doctor | citations | notion | onboarding | onboarding-disclosure | inspector-tabs | line-statistics | window-chrome | activity-counts | publishing | hub-dialog | app-updates | activity-filters | activity-days (run pnpm build first)'
+        'Usage: pnpm verify doctor | citations | notion | onboarding | onboarding-disclosure | inspector-tabs | pr-week | line-statistics | window-chrome | activity-counts | publishing | hub-dialog | app-updates | activity-filters | activity-days (run pnpm build first)'
     )
     process.exit(1)
 }
@@ -473,6 +474,14 @@ if (mode === 'doctor') {
                                     ]
                                   : []
         ).every((file) => existsSync(join(output, file)))
+        if (mode === 'pr-week')
+            report.evidenceRetained = [
+                'hub-boundary.png',
+                'workspace-boundary.png',
+                'workspace-related.png',
+                'reference-no-week.png',
+                'journey.json'
+            ].every((file) => existsSync(join(output, file)))
         if (mode === 'citations')
             report.evidenceRetained = [
                 'palette-open.png',

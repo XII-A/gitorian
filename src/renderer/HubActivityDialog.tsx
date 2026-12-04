@@ -21,11 +21,13 @@ export interface HubActivityDialogHandle {
 /** Detail selection/loading stays here so opening the dialog does not render the hub's activity list. */
 export function HubActivityDialog({
     state,
+    week,
     onActivity,
     ref
 }: {
     state: State
-    onActivity: (activity: Activity) => void
+    onActivity: (activity: Activity, week?: string) => void
+    week: string
     ref: Ref<HubActivityDialogHandle>
 }) {
     const [isOpen, setIsOpen] = useState(false)
@@ -112,6 +114,29 @@ export function HubActivityDialog({
     const reference =
         activity?.kind === 'commit' ? activity.sha?.slice(0, 7) : pullNumber ? `#${pullNumber}` : undefined
     const Icon = activity?.kind === 'commit' ? GitCommitHorizontal : GitPullRequest
+    const detailsPane = activity && (
+        <ScrollArea
+            className="hub-detail-scroll"
+            viewportClassName="hub-detail-viewport"
+            label="Activity details"
+            fade={16}
+        >
+            <ActivityDetails
+                activity={activity}
+                state={state}
+                loading={busy}
+                error={error}
+                onRetry={() => setAttempt((v) => v + 1)}
+                week={week}
+                surface="hub"
+                onCommit={(item) => {
+                    setError('')
+                    setDetails(item)
+                    setSelected(item)
+                }}
+            />
+        </ScrollArea>
+    )
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogContent
@@ -153,20 +178,7 @@ export function HubActivityDialog({
             >
                 {activity && (
                     <>
-                        <ScrollArea
-                            className="hub-detail-scroll"
-                            viewportClassName="hub-detail-viewport"
-                            label="Activity details"
-                            fade={16}
-                        >
-                            <ActivityDetails
-                                activity={activity}
-                                state={state}
-                                loading={busy}
-                                error={error}
-                                onRetry={() => setAttempt((value) => value + 1)}
-                            />
-                        </ScrollArea>
+                        {detailsPane}
                         <footer className="hub-detail-footer">
                             {activity.url && (
                                 <a
@@ -182,7 +194,7 @@ export function HubActivityDialog({
                             <Button
                                 onClick={() => {
                                     setIsOpen(false)
-                                    onActivity(activity)
+                                    onActivity(activity, isPullRequest(activity) ? week : undefined)
                                 }}
                             >
                                 Open in workspace

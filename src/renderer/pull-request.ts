@@ -32,6 +32,7 @@ export function changeRequestContext(activity: Activity, activities: Activity[])
         openedAt,
         mergedAt,
         closedAt: metadata?.closedAt,
+        commitDates,
         latestCommitAt,
         dates: [...related.map((item) => item.date), ...commitDates, openedAt, metadata?.closedAt, mergedAt].filter(
             (date): date is string => !!date && (!openedAt || date >= openedAt)

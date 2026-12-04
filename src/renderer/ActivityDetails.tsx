@@ -1,5 +1,6 @@
 import { CalendarDays, FolderGit2, GitCommitHorizontal, GitCompareArrows, UserRound } from 'lucide-react'
 import type { Activity, State } from '../shared/model'
+import { WeeklyPullRequestLifecycle } from './WeeklyPullRequestLifecycle'
 import { ActivityBranches } from './ActivityBranches'
 import { ActivityDescription } from './ActivityDescription'
 import { ActivityFiles } from './ActivityFiles'
@@ -20,12 +21,18 @@ export function ActivityDetails({
     state,
     loading,
     error,
+    week,
+    surface,
+    onCommit,
     onRetry
 }: {
     activity: Activity
     state: State
     loading?: boolean
     error?: string
+    week?: string
+    surface: 'hub' | 'workspace'
+    onCommit: (item: Activity) => void
     onRetry: () => void
 }) {
     const repository = state.repositories.find((repo) => repo.id === activity.repositoryId)
@@ -93,6 +100,15 @@ export function ActivityDetails({
                     Deleted branches: {activity.deletedBranches.join(', ')}. History is retained.
                 </p>
             )}
+            {week && isPullRequest(activity) && (
+                <WeeklyPullRequestLifecycle
+                    activity={activity}
+                    state={state}
+                    week={week}
+                    surface={surface}
+                    onCommit={onCommit}
+                />
+            )}
             <section className="hub-detail-section" aria-label="Description">
                 <h3>
                     {activity.kind === 'commit'
@@ -109,7 +125,7 @@ export function ActivityDetails({
                     </p>
                 )}
             </section>
-            {isPullRequest(activity) && (
+            {!week && isPullRequest(activity) && (
                 <PullRequestLifecycle
                     activity={activity}
                     activities={state.activities}

@@ -1,0 +1,161 @@
+.pr-week {
+    --activity-node-size: 26px;
+    --rail-inset: calc(var(--space-3) + var(--activity-node-size) / 2);
+    --activity-node-border: var(--border);
+    color: var(--foreground);
+    font: 400 var(--text-sm)/var(--leading-body) var(--font-body);
+}
+.pr-week h3 {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: 500;
+    letter-spacing: var(--tracking-body);
+}
+.pr-week-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.pr-week-row {
+    --focus-outline-offset: -3px;
+    display: grid;
+    grid-template-columns: var(--activity-node-size) minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-3);
+    width: 100%;
+    position: relative;
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-inset);
+    color: inherit;
+    background: transparent;
+    border: 0;
+    font: inherit;
+    text-decoration: none;
+    text-align: start;
+}
+.pr-week-row .activity-row-content {
+    padding-top: 0;
+}
+.pr-week-row .activity-row-meta {
+    align-items: baseline;
+}
+.pr-week-row .activity-row-reference {
+    color: inherit;
+}
+.pr-week-action {
+    color: var(--text-secondary);
+    align-self: center;
+    justify-self: center;
+}
+.pr-week-forward:dir(rtl) {
+    transform: scaleX(-1);
+}
+.pr-week [data-kind='merged'] .activity-row-node {
+    color: var(--success);
+    border-color: color-mix(in oklab, var(--success) 30%, var(--border));
+}
+.pr-week li {
+    position: relative;
+}
+.pr-week .pr-week-row::before,
+.pr-week li:not(:first-child) .pr-week-caption::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: var(--rail-inset);
+    inset-block: 0;
+    width: 1px;
+    background: var(--border-strong);
+    pointer-events: none;
+}
+.pr-week li:first-child .pr-week-row::before {
+    inset-block-start: calc(var(--space-2) + var(--activity-node-size) / 2);
+}
+.pr-week li:last-child .pr-week-row::before {
+    inset-block-end: auto;
+    height: calc(var(--space-2) + var(--activity-node-size) / 2);
+}
+.pr-week li:only-child .pr-week-row::before {
+    display: none;
+}
+.pr-week .activity-row-node {
+    position: relative;
+    z-index: 1;
+    background: var(--surface);
+}
+.pr-week li:not([data-week]) .activity-row-title {
+    color: var(--text-secondary);
+    font-weight: 400;
+}
+@media (hover: hover) and (pointer: fine) {
+    .pr-week :is(a, button):hover {
+        --activity-node-border: var(--border-strong);
+        background: color-mix(in oklab, var(--foreground) 7%, var(--surface-muted));
+        cursor: pointer;
+    }
+}
+.pr-week :is(a, button):focus-visible {
+    --focus-outline: var(--accent-strong);
+}
+.pr-week :is(a, button):active {
+    background: color-mix(in oklab, var(--foreground) 17%, var(--surface-muted));
+}
+.pr-week :is(a, button):is(:active, :focus-visible) .pr-week-action {
+    color: var(--foreground);
+}
+.pr-week-caption {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    margin: 0;
+    padding-block: var(--space-3) var(--space-1);
+    padding-inline: calc(var(--rail-inset) + var(--activity-node-size) / 2 + var(--space-3)) var(--space-3);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+}
+.pr-week-caption strong {
+    color: var(--foreground);
+    font-weight: 500;
+}
+@media (min-width: 720px) {
+    .hub-detail-dialog:has(.pr-week-hub) .hub-detail-meta {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 767px) {
+    .writing-workspace:has(.ws-frame[data-week-inspector]) {
+        height: var(--window-content-height, 100dvh);
+        min-height: 0;
+    }
+    .ws-frame[data-week-inspector] {
+        min-height: 0;
+    }
+    .ws-frame[data-week-inspector] > :is(.ws-activity, .ws-draft-host) {
+        display: none;
+    }
+    .ws-frame[data-week-inspector] > .ws-inspector {
+        min-height: 0;
+        height: auto;
+        flex: 1;
+    }
+    .ws-frame[data-week-inspector] .ws-inspector-footer {
+        height: auto;
+        min-height: var(--workspace-footer-height);
+    }
+}
+
+@media (max-width: 767px) and (max-height: 520px) {
+    .writing-workspace:has(.ws-frame[data-week-inspector]) .ws-topbar {
+        display: none;
+    }
+}
+
+.pr-week [data-week-start] .pr-week-caption::after {
+    content: '';
+    flex: 1 1 1rem;
+    height: 1px;
+    background: var(--border-strong);
+}

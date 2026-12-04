@@ -131,7 +131,7 @@ interface Props {
     onWrite: (date: string) => void
     onSources: () => void
     onSettings: () => void
-    onActivity: (activity: Activity) => void
+    onActivity: (activity: Activity, week?: string) => void
     onboarding: ReturnType<typeof useOnboarding>
     onSetup: (section: SetupSection) => void
     settingsOpen: boolean
@@ -687,7 +687,7 @@ export function WeeklyHub({
                         return url ? () => void run({ type: 'open', url }) : undefined
                     }}
                 />
-                <HubActivityDialog ref={detailDialog} state={state} onActivity={onActivity} />
+                <HubActivityDialog week={start} ref={detailDialog} state={state} onActivity={onActivity} />
             </main>
         </ScrollArea>
     )

@@ -1,3 +1,4 @@
+import { isPullRequest } from './pull-request'
 import { WorkspaceContextMenu } from './WorkspaceContextMenu'
 import { ActivityFilterStrip } from './ActivityFilterStrip'
 import { AppUpdateButton } from './AppUpdates'
@@ -138,18 +139,19 @@ export function Workspace({
         },
         [run]
     )
+    const projection = useActivityProjection(state, week, offsetDay(week, 6))
     const initialInspected = useRef(false)
     useEffect(() => {
         if (!initialActivity || initialInspected.current) return
         const activity = state.activities.find((item) => item.id === initialActivity)
         if (activity) {
-            dayFilter.setDay(localDate(new Date(activity.date), state.settings.timezone))
+            const placement = projection.items.find((item) => item.id === activity.id)
+            dayFilter.setDay(localDate(new Date(placement?.date ?? activity.date), state.settings.timezone))
             initialInspected.current = true
             void inspect(activity)
         }
-    }, [initialActivity, state.activities, inspect, dayFilter, state.settings.timezone])
+    }, [initialActivity, state.activities, inspect, dayFilter, projection, state.settings.timezone])
     const selected = state.activities.find((item) => item.id === selectedId)
-    const projection = useActivityProjection(state, week, offsetDay(week, 6))
     const items = projection.items
     const searchItems = useMemo(
         () =>
@@ -272,6 +274,7 @@ export function Workspace({
     const inspector =
         selected && detached !== selected.id ? (
             <WorkspaceInspector
+                week={week}
                 state={state}
                 activity={selected}
                 run={run}
@@ -368,7 +371,11 @@ export function Workspace({
                         </Button>
                     </div>
                 )}
-                <div className="ws-frame" data-inspecting={!!inspector}>
+                <div
+                    className="ws-frame"
+                    data-inspecting={!!inspector}
+                    data-week-inspector={inspector && selected && isPullRequest(selected) ? true : undefined}
+                >
                     <aside className="ws-activity" aria-label="Weekly activity">
                         <div className="ws-activity-intro" data-searching={searchExpanded}>
                             <div className="ws-activity-label">

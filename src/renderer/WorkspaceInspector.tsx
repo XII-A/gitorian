@@ -22,6 +22,7 @@ import { hasFileStatistics } from '../shared/change-statistics'
 import { scheduleDiffPreparation } from './diff-preparation'
 
 interface Props {
+    week?: string
     state: State
     activity: Activity
     run: (command: Command) => Promise<Reply | undefined>
@@ -39,6 +40,7 @@ interface Props {
     onInspect?: (activity: Activity, tab?: 'diff' | 'details') => void
 }
 export function WorkspaceInspector({
+    week,
     state,
     activity,
     run,
@@ -285,6 +287,9 @@ export function WorkspaceInspector({
                                 <ActivityDetails
                                     activity={activity}
                                     state={state}
+                                    week={week}
+                                    surface="workspace"
+                                    onCommit={(item) => onInspect?.(item, 'details')}
                                     loading={loading}
                                     error={!hasFileStatistics(activity) ? error : undefined}
                                     onRetry={() => onInspect?.(activity, 'details')}
