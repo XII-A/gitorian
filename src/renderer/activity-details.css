@@ -7,6 +7,8 @@
     --detail-muted: color-mix(in oklab, var(--text-muted) 90%, var(--foreground));
 }
 .hub-detail-dialog {
+    container-type: inline-size;
+    --dialog-gutter: var(--space-6);
     width: min(760px, calc(100% - var(--space-8)));
     height: min(760px, calc(100dvh - var(--space-8)));
     max-height: calc(100dvh - var(--space-8));
@@ -24,6 +26,7 @@
 }
 .hub-detail-dialog > [data-arc-dialog-header] {
     flex: none;
+    padding-inline: var(--dialog-gutter);
 }
 .hub-detail-dialog > [data-arc-dialog-body] {
     padding: 0;
@@ -37,7 +40,7 @@
     min-height: 0;
 }
 .hub-detail-viewport {
-    padding: var(--space-6);
+    padding: var(--space-5) var(--dialog-gutter);
     height: 100%;
     overflow-wrap: anywhere;
 }
@@ -46,8 +49,8 @@
 }
 .hub-detail-meta {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-4) var(--space-6);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-4);
     margin: 0;
 }
 .hub-detail-meta dt {
@@ -56,7 +59,7 @@
     gap: var(--space-2);
     color: var(--detail-muted);
     font-size: var(--text-xs);
-    margin-bottom: var(--space-2);
+    margin: 0;
 }
 .hub-detail-meta svg {
     flex: none;
@@ -73,20 +76,28 @@
     color: var(--foreground);
     font-weight: 500;
 }
-.hub-detail-meta :is(.hub-detail-primary-branch, .hub-detail-author-value) {
-    color: var(--foreground);
-    font-weight: 400;
+.hub-detail-meta > div {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    column-gap: var(--space-4);
+    align-items: baseline;
+}
+.hub-detail-meta code {
+    font-size: var(--text-xs);
+}
+:is(.hub-detail-dialog, .ws-details-content) .hub-detail-section {
+    margin-block-start: var(--space-4);
+    padding-block-start: var(--space-4);
+}
+@container (max-width: 40rem) {
+    .hub-detail-meta {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 .hub-detail-branches dd {
     display: flex;
     align-items: center;
     gap: var(--space-2) var(--space-4);
-}
-.hub-detail-primary-branch {
-    flex: 1;
-}
-.hub-detail-branches code {
-    font-size: var(--text-xs);
 }
 .hub-detail-branch-trigger {
     flex: none;
@@ -398,7 +409,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-4);
-    padding: var(--space-4) var(--space-6);
+    padding: var(--space-3) var(--dialog-gutter);
     border-top: 1px solid var(--border);
 }
 .hub-detail-source-link {
@@ -407,7 +418,7 @@
     justify-content: center;
     gap: var(--space-2);
     min-height: var(--control-height-md);
-    margin-right: auto;
+    margin-inline-end: auto;
     color: var(--text-secondary);
     text-decoration: none;
 }
@@ -418,13 +429,13 @@
 }
 @media (max-width: 480px) {
     .hub-detail-dialog {
+        --dialog-gutter: var(--space-4);
         width: calc(100% - var(--space-4));
         height: calc(100dvh - var(--space-4));
         max-height: calc(100dvh - var(--space-4));
     }
-    .hub-detail-meta {
-        grid-template-columns: 1fr;
-    }
+}
+@container (max-width: 22rem) {
     .hub-detail-footer {
         flex-wrap: wrap;
         gap: var(--space-2);

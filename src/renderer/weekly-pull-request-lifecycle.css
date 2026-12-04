@@ -119,12 +119,6 @@
     color: var(--foreground);
     font-weight: 500;
 }
-@media (min-width: 720px) {
-    .hub-detail-dialog:has(.pr-week-hub) .hub-detail-meta {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-}
-
 @media (max-width: 767px) {
     .writing-workspace:has(.ws-frame[data-week-inspector]) {
         height: var(--window-content-height, 100dvh);

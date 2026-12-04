@@ -73,3 +73,9 @@ That scenario also copies a native selection across an empty Pierre row and gutt
 ## Selected-week PR lifecycle
 
 Run `pnpm verify pr-week` after building. The journey opens the production Hub and Workspace Details with a disconnected journal. It checks journal-timezone week placement, historical events, navigation from a full commit row, provider request links for date-only rows, static milestones, Related navigation and the detached reference without a selected week. It also captures narrow, zoomed and keyboard-focused layouts. Screenshots and results are saved under `.ai-docs/verification/pr-week-*/`. The temporary profile is removed and provider links are intercepted locally.
+
+In both Hub and Workspace Details, check that a PR shows metadata, its description, Lifecycle, then Changed files. An empty PR description leaves Lifecycle directly below the metadata. Open a pull request from the Hub, then open one of its captured commits in the dialog. Check that the repository is the only emphasized value and that branch and comparison share a row on desktop and appear consecutively in the narrow dialog. At narrow widths the metadata should read as one list of label/value pairs. Check both footer actions, scroll to the final field or file, then press Escape to return focus to the activity row.
+
+In Workspace Details, check the title, active tab, metadata and description against the same leading edge. In the three-pane view, compare the top of the entry title with the activity and inspector headings, then the entry text edge with the word count.
+
+Switch to Diff and Related at desktop and narrow widths. In a docked inspector, the file-count summary and the leading edge of each related activity node should align with the inspector title.
