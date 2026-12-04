@@ -451,6 +451,7 @@ app.once('browser-window-created', (_, win) => {
                 assert.deepEqual(requests.slice(before), [pr.url])
                 await key('Tab', 'Tab', 9, 8)
                 await wait("document.activeElement.matches('button.pr-week-row:focus-visible')")
+                if (surface === 'workspace') await inspectSize(surface, [320, 850], 1, '320')
                 await key(' ', 'Space', 32)
                 if (surface === 'hub') {
                     await wait("document.querySelector('.hub-detail-dialog')?.innerText.includes('Commit message')")
@@ -498,6 +499,15 @@ app.once('browser-window-created', (_, win) => {
                         "document.querySelector('.ws-inspector-title')?.innerText.includes('Retry interrupted uploads')"
                     )
                     assert.match(await js(el('.ws-inspector-tab-list') + '.innerText'), /Related/)
+                    await wait("document.activeElement.matches('.ws-inspector-title')")
+                    assert.ok(
+                        await js(`(() => {
+                        const {top, bottom} = document.activeElement.getBoundingClientRect()
+                        return innerWidth === 320 && top >= 0 && bottom <= innerHeight
+                    })()`)
+                    )
+                    await shot('workspace-narrow-commit')
+                    win.setContentSize(...originalSize)
                 }
                 keyboardChecks.push({
                     surface,

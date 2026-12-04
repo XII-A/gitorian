@@ -95,6 +95,7 @@ export function Workspace({
     const [inspectionTab, setInspectionTab] = useState<InspectorTab>('details')
     const [publishTarget, setPublishTarget] = useState<HTMLElement | null>(null)
     const [selectedId, setSelectedId] = useState(initialActivity)
+    const [compactInspector, setCompactInspector] = useState(false)
     const [detailBusy, setDetailBusy] = useState(false)
     const [detailError, setDetailError] = useState('')
     const [focus, setFocus] = useState(false)
@@ -117,8 +118,9 @@ export function Workspace({
     const inspectionState = useRef(state)
     inspectionState.current = state
     const inspect = useCallback(
-        async (item: Activity, tab: 'diff' | 'details' = 'details') => {
+        async (item: Activity, tab: 'diff' | 'details' = 'details', keepInspector = false) => {
             const id = ++requestId.current
+            setCompactInspector(keepInspector || isPullRequest(item))
             setSelectedId(item.id)
             setInspectionTab(tab)
             setDetailError('')
@@ -203,6 +205,7 @@ export function Workspace({
             }
             if (data.type === 'dock') {
                 setDetached(undefined)
+                setCompactInspector(isPullRequest(activity))
                 setSelectedId(activity.id)
             }
         }
@@ -285,7 +288,10 @@ export function Workspace({
                 onTabChange={setInspectionTab}
                 headingRef={inspectorHeading}
                 onCite={() => cite(selected)}
-                onInspect={(item, tab) => void inspect(item, tab)}
+                onInspect={(item, tab) => {
+                    void inspect(item, tab, compactInspector)
+                    if (item.id !== selected.id) requestAnimationFrame(() => inspectorHeading.current?.focus())
+                }}
                 onPopout={popout}
                 onClose={() => setSelectedId(undefined)}
             />
@@ -374,7 +380,7 @@ export function Workspace({
                 <div
                     className="ws-frame"
                     data-inspecting={!!inspector}
-                    data-week-inspector={inspector && selected && isPullRequest(selected) ? true : undefined}
+                    data-week-inspector={inspector && compactInspector ? true : undefined}
                 >
                     <aside className="ws-activity" aria-label="Weekly activity">
                         <div className="ws-activity-intro" data-searching={searchExpanded}>
