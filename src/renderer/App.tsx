@@ -233,20 +233,21 @@ function JournalApp() {
         setScreen('workspace')
         window.scrollTo(0, 0)
     }
-    const openActivity = (activity: Activity) => {
+    const openActivity = (activity: Activity, week?: string) => {
         if (!reply) return
         openWorkspace(
-            journalWeek(
-                localDate(new Date(activity.date), reply.state.settings.timezone),
-                reply.state.settings.weekStart
-            )
+            week ??
+                journalWeek(
+                    localDate(new Date(activity.date), reply.state.settings.timezone),
+                    reply.state.settings.weekStart
+                )
         )
         setWorkspaceActivity(activity.id)
     }
     const backToHub = (week?: string) => {
         if (week) setWorkspaceWeek(week)
         const url = new URL(window.location.href)
-        for (const key of ['workspace', 'variant', 'data', 'week']) url.searchParams.delete(key)
+        for (const key of ['workspace', 'data', 'week']) url.searchParams.delete(key)
         window.history.replaceState({}, '', url)
         setScreen('hub')
     }

@@ -1,3 +1,4 @@
+import { isPullRequest } from './pull-request'
 import { WorkspaceContextMenu } from './WorkspaceContextMenu'
 import { ActivityFilterStrip } from './ActivityFilterStrip'
 import { AppUpdateButton } from './AppUpdates'
@@ -94,6 +95,7 @@ export function Workspace({
     const [inspectionTab, setInspectionTab] = useState<InspectorTab>('details')
     const [publishTarget, setPublishTarget] = useState<HTMLElement | null>(null)
     const [selectedId, setSelectedId] = useState(initialActivity)
+    const [compactInspector, setCompactInspector] = useState(false)
     const [detailBusy, setDetailBusy] = useState(false)
     const [detailError, setDetailError] = useState('')
     const [focus, setFocus] = useState(false)
@@ -116,8 +118,9 @@ export function Workspace({
     const inspectionState = useRef(state)
     inspectionState.current = state
     const inspect = useCallback(
-        async (item: Activity, tab: 'diff' | 'details' = 'details') => {
+        async (item: Activity, tab: 'diff' | 'details' = 'details', keepInspector = false) => {
             const id = ++requestId.current
+            setCompactInspector(keepInspector || isPullRequest(item))
             setSelectedId(item.id)
             setInspectionTab(tab)
             setDetailError('')
@@ -138,18 +141,19 @@ export function Workspace({
         },
         [run]
     )
+    const projection = useActivityProjection(state, week, offsetDay(week, 6))
     const initialInspected = useRef(false)
     useEffect(() => {
         if (!initialActivity || initialInspected.current) return
         const activity = state.activities.find((item) => item.id === initialActivity)
         if (activity) {
-            dayFilter.setDay(localDate(new Date(activity.date), state.settings.timezone))
+            const placement = projection.items.find((item) => item.id === activity.id)
+            dayFilter.setDay(localDate(new Date(placement?.date ?? activity.date), state.settings.timezone))
             initialInspected.current = true
             void inspect(activity)
         }
-    }, [initialActivity, state.activities, inspect, dayFilter, state.settings.timezone])
+    }, [initialActivity, state.activities, inspect, dayFilter, projection, state.settings.timezone])
     const selected = state.activities.find((item) => item.id === selectedId)
-    const projection = useActivityProjection(state, week, offsetDay(week, 6))
     const items = projection.items
     const searchItems = useMemo(
         () =>
@@ -201,6 +205,7 @@ export function Workspace({
             }
             if (data.type === 'dock') {
                 setDetached(undefined)
+                setCompactInspector((compact) => compact || isPullRequest(activity))
                 setSelectedId(activity.id)
             }
         }
@@ -272,6 +277,7 @@ export function Workspace({
     const inspector =
         selected && detached !== selected.id ? (
             <WorkspaceInspector
+                week={week}
                 state={state}
                 activity={selected}
                 run={run}
@@ -282,7 +288,11 @@ export function Workspace({
                 onTabChange={setInspectionTab}
                 headingRef={inspectorHeading}
                 onCite={() => cite(selected)}
-                onInspect={(item, tab) => void inspect(item, tab)}
+                onInspect={(item, tab) => {
+                    if (item.id === detached) dockActivity(item.id)
+                    void inspect(item, tab, compactInspector)
+                    if (item.id !== selected.id) requestAnimationFrame(() => inspectorHeading.current?.focus())
+                }}
                 onPopout={popout}
                 onClose={() => setSelectedId(undefined)}
             />
@@ -368,7 +378,11 @@ export function Workspace({
                         </Button>
                     </div>
                 )}
-                <div className="ws-frame" data-inspecting={!!inspector}>
+                <div
+                    className="ws-frame"
+                    data-inspecting={!!inspector}
+                    data-week-inspector={inspector && compactInspector ? true : undefined}
+                >
                     <aside className="ws-activity" aria-label="Weekly activity">
                         <div className="ws-activity-intro" data-searching={searchExpanded}>
                             <div className="ws-activity-label">
