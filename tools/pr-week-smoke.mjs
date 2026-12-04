@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { tsImport } from 'tsx/esm/api'
 import { seedJournal } from './seed-journal.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
@@ -507,6 +507,24 @@ app.once('browser-window-created', (_, win) => {
                     })()`)
                     )
                     await shot('workspace-narrow-commit')
+                    win.setContentSize(...originalSize)
+                    await click(el('[aria-label="Pop out diff"]'))
+                    await wait(el('.ws-detached-status'))
+                    const popup = BrowserWindow.getAllWindows().find((window) => window !== win)
+                    assert.ok(popup)
+                    const closed = new Promise((resolve) => popup.once('closed', resolve))
+                    win.focus()
+                    await click(row(title))
+                    await inspectSize(surface, [320, 850], 1, '320')
+                    await tabTo(local)
+                    await key(' ', 'Space', 32)
+                    await Promise.race([closed, pause(5000)])
+                    assert.ok(popup.isDestroyed())
+                    await wait(
+                        "!document.querySelector('.ws-detached-status') && document.activeElement.matches('.ws-inspector-title')"
+                    )
+                    await wait("document.activeElement.innerText.includes('Retry interrupted uploads')")
+                    assert.ok(await js('document.activeElement.getBoundingClientRect().bottom <= innerHeight'))
                     win.setContentSize(...originalSize)
                 }
                 keyboardChecks.push({

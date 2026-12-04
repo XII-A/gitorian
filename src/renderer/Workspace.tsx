@@ -205,7 +205,7 @@ export function Workspace({
             }
             if (data.type === 'dock') {
                 setDetached(undefined)
-                setCompactInspector(isPullRequest(activity))
+                setCompactInspector((compact) => compact || isPullRequest(activity))
                 setSelectedId(activity.id)
             }
         }
@@ -289,6 +289,7 @@ export function Workspace({
                 headingRef={inspectorHeading}
                 onCite={() => cite(selected)}
                 onInspect={(item, tab) => {
+                    if (item.id === detached) dockActivity(item.id)
                     void inspect(item, tab, compactInspector)
                     if (item.id !== selected.id) requestAnimationFrame(() => inspectorHeading.current?.focus())
                 }}
