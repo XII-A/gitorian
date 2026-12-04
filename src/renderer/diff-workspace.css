@@ -14,6 +14,7 @@
     min-height: 0;
     border-inline-end: 1px solid var(--border-subtle);
     padding: 0 var(--space-2) var(--space-2);
+    padding-inline-start: calc(var(--inspector-gutter, var(--space-4)) - var(--space-2));
 }
 
 .diff-workspace-reader,

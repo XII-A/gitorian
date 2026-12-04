@@ -79,3 +79,5 @@ In both Hub and Workspace Details, check that a PR shows metadata, its descripti
 In Workspace Details, check the title, active tab, metadata and description against the same leading edge. In the three-pane view, compare the top of the entry title with the activity and inspector headings, then the entry text edge with the word count.
 
 Switch to Diff and Related at desktop and narrow widths. In a docked inspector, the file-count summary and the leading edge of each related activity node should align with the inspector title.
+
+In the popped-out window, compare the title edge with Details metadata, the first Related node, and the Files heading in wide Diff or the file count in narrow Diff. Widen the window and check that Details and Related rows expand with it. Dock back to confirm navigation.
