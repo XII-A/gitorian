@@ -2,15 +2,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { beforeEach, expect, it } from 'vitest'
 import sharp from 'sharp'
 import { JournalDatabase } from '../src/main/journal-database'
 import type { Activity, Repository } from '../src/shared/model'
 
-const cleanup: (() => Promise<void>)[] = []
-afterEach(async () => {
-    for (const close of cleanup.splice(0).reverse()) await close()
-})
 const repository: Repository = {
     id: 'repository',
     name: 'Fixture',
@@ -38,20 +34,25 @@ const activity = (id: string): Activity => ({
     explicit: false,
     deletedBranches: []
 })
-async function fixture() {
-    const root = await mkdtemp(join(tmpdir(), 'gitorian-integrity-')),
-        path = join(root, 'journal.sqlite')
-    const database = await JournalDatabase.open(path)
-    cleanup.push(async () => {
-        await database.close()
-        await rm(root, { recursive: true, force: true })
-    })
-    await database.saveRepository(repository)
-    return { database, path }
+interface JournalFixture {
+    database: JournalDatabase
+    path: string
 }
 
-it('rolls back an entire acquisition batch and checkpoint on a dangling repository reference, then permits a valid retry', async () => {
-    const { database } = await fixture()
+beforeEach<JournalFixture>(async (context) => {
+    const root = await mkdtemp(join(tmpdir(), 'gitorian-integrity-'))
+    context.onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const path = join(root, 'journal.sqlite')
+    const database = await JournalDatabase.open(path)
+    context.onTestFinished(() => database.close())
+    await database.saveRepository(repository)
+    context.database = database
+    context.path = path
+})
+
+it<JournalFixture>('rolls back an entire acquisition batch and checkpoint on a dangling repository reference, then permits a valid retry', async ({
+    database
+}) => {
     const batch = {
         activities: [activity('valid'), { ...activity('invalid'), repositoryId: 'missing' }],
         checkpoint: { key: 'remote:repository', value: { status: 'idle' as const, page: 2 } }
@@ -64,8 +65,10 @@ it('rolls back an entire acquisition batch and checkpoint on a dangling reposito
     expect(database.config.acquisition['remote:repository'].page).toBe(2)
 })
 
-it('rejects a revision from another activity, deduplicates coverage, and permits only one unresolved publication', async () => {
-    const { database, path } = await fixture()
+it<JournalFixture>('rejects a revision from another activity, deduplicates coverage, and permits only one unresolved publication', async ({
+    database,
+    path
+}) => {
     await database.applyAcquisitionBatch({ activities: [activity('a'), activity('b')] })
     await database.recordActivityDetails(activity('a'), 'patch', {
         id: 'revision-a',
@@ -112,8 +115,7 @@ it('rejects a revision from another activity, deduplicates coverage, and permits
     }
 })
 
-it('refuses a newer migration history before changing the journal', async () => {
-    const { database, path } = await fixture()
+it<JournalFixture>('refuses a newer migration history before changing the journal', async ({ database, path }) => {
     const generation = database.generation
     await database.close()
     const db = new DatabaseSync(path)
@@ -143,8 +145,10 @@ it('refuses a newer migration history before changing the journal', async () => 
     }
 })
 
-it('collects expired unreferenced caches while preserving document images and selected revision evidence', async () => {
-    const { database, path } = await fixture()
+it<JournalFixture>('collects expired unreferenced caches while preserving document images and selected revision evidence', async ({
+    database,
+    path
+}) => {
     const picture = (background: string) =>
         sharp({ create: { width: 4, height: 4, channels: 3, background } })
             .png()
