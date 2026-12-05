@@ -1,9 +1,10 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdirSync, mkdtempSync, existsSync, writeFileSync, rmSync } from 'node:fs'
-import { join, resolve, dirname, sep } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
 
 const root = resolve('.')
 const scratch = mkdtempSync(join(tmpdir(), 'gitorian-dev-'))
@@ -18,8 +19,19 @@ const port = await new Promise((done) => {
     })
 })
 const origin = `http://localhost:${port}`
+// Make OAuth startup exceed the old polling window without depending on machine load.
+const slowStartup = join(scratch, 'slow-oauth-startup.mjs')
+writeFileSync(
+    slowStartup,
+    `import { resolve } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
+if (process.argv[1] && resolve(process.argv[1]) === ${JSON.stringify(join(root, 'services/notion-oauth/src/dev.ts'))})
+    await setTimeout(7000)
+`
+)
 const env = {
     ...process.env,
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(slowStartup).href}`].filter(Boolean).join(' '),
     NOTION_OAUTH_PORT: String(port),
     NOTION_CLIENT_ID: 'fixture-development-app',
     NOTION_CLIENT_SECRET: 'fixture-development-secret',
@@ -46,8 +58,8 @@ const exited = new Promise((done) => child.once('exit', (code, signal) => done({
 try {
     const started = Date.now()
     while (!existsSync(join(scratch, 'profile', 'journal.sqlite'))) {
-        if (Date.now() - started > 45000 || child.exitCode !== null)
-            throw new Error('The isolated development desktop did not start.')
+        if (Date.now() - started > 60000 || child.exitCode !== null)
+            throw new Error('The isolated development desktop did not start with slow OAuth startup.')
         await delay(100)
     }
     const health = await fetch(`${origin}/health`)
@@ -100,7 +112,7 @@ try {
     }
     writeFileSync(join(output, 'output.log'), logs)
     const target = resolve(scratch)
-    if (dirname(target) !== resolve(tmpdir()) || !target.startsWith(resolve(tmpdir()) + sep + 'gitorian-dev-')) {
+    if (dirname(target) !== resolve(tmpdir()) || !basename(target).startsWith('gitorian-dev-')) {
         report.cleanupError = 'Refusing cleanup outside owned development fixture'
     } else {
         try {

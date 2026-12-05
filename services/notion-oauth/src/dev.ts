@@ -41,7 +41,10 @@ const server = createServer(async (incoming, outgoing) => {
         outgoing.writeHead(500).end('OAuth request failed.')
     }
 })
-server.listen(port, '127.0.0.1', () => console.info(`Notion OAuth listening at ${origin} (PID ${process.pid})`))
+server.listen(port, '127.0.0.1', () => {
+    console.info(`Notion OAuth listening at ${origin} (PID ${process.pid})`)
+    process.send?.(origin)
+})
 server.on('error', (error) => {
     console.error(error.message)
     process.exitCode = 1
