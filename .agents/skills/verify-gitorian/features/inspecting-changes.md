@@ -81,3 +81,5 @@ In Workspace Details, check the title, active tab, metadata and description agai
 Switch to Diff and Related at desktop and narrow widths. In a docked inspector, the file-count summary and the leading edge of each related activity node should align with the inspector title.
 
 In the popped-out window, compare the title edge with Details metadata, the first Related node, and the Files heading in wide Diff or the file count in narrow Diff. Widen the window and check that Details and Related rows expand with it. Dock back to confirm navigation.
+
+In the Hub dialog, docked Details, and detached Details, compare each label with the first line of its value, including a wrapped branch and a commit hash. Check that an activity with a deleted branch has no retention notice. For a confirmed empty file list with a source URL, tab to the provider action beneath “No changed files” and check that it appears once. Also inspect a populated list, a loading or failed request, and an activity without a source URL.

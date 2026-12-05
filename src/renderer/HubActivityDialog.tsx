@@ -11,7 +11,7 @@ import { PullRequestStatus } from './PullRequestLifecycle'
 import { isPullRequest } from './pull-request'
 import './activity-details.css'
 import { hasFileStatistics } from '../shared/change-statistics'
-import { activityProvider } from './activity-details'
+import { activityProvider, showsEmptyChangedFiles } from './activity-details'
 import { scheduleDiffPreparation } from './diff-preparation'
 
 export interface HubActivityDialogHandle {
@@ -114,6 +114,12 @@ export function HubActivityDialog({
     const reference =
         activity?.kind === 'commit' ? activity.sha?.slice(0, 7) : pullNumber ? `#${pullNumber}` : undefined
     const Icon = activity?.kind === 'commit' ? GitCommitHorizontal : GitPullRequest
+    const sourceLink = activity?.url && (
+        <a className="hub-detail-source-link" href={activity.url} target="_blank" rel="noopener noreferrer">
+            View on {activityProvider(activity) === 'gitlab' ? 'GitLab' : 'GitHub'}
+            <ExternalLink size={16} strokeWidth={1.5} aria-hidden="true" />
+        </a>
+    )
     const detailsPane = activity && (
         <ScrollArea
             className="hub-detail-scroll"
@@ -129,6 +135,7 @@ export function HubActivityDialog({
                 onRetry={() => setAttempt((v) => v + 1)}
                 week={week}
                 surface="hub"
+                sourceAction={sourceLink}
                 onCommit={(item) => {
                     setError('')
                     setDetails(item)
@@ -180,17 +187,7 @@ export function HubActivityDialog({
                     <>
                         {detailsPane}
                         <footer className="hub-detail-footer">
-                            {activity.url && (
-                                <a
-                                    className="hub-detail-source-link"
-                                    href={activity.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                >
-                                    View on {activityProvider(activity) === 'gitlab' ? 'GitLab' : 'GitHub'}
-                                    <ExternalLink size={16} strokeWidth={1.5} aria-hidden="true" />
-                                </a>
-                            )}
+                            {!showsEmptyChangedFiles(activity, error) && sourceLink}
                             <Button
                                 onClick={() => {
                                     setIsOpen(false)

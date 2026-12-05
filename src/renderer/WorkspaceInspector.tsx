@@ -289,17 +289,23 @@ export function WorkspaceInspector({
                                     state={state}
                                     week={week}
                                     surface="workspace"
+                                    sourceAction={
+                                        url && (
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() => run({ type: 'open', url })}
+                                            >
+                                                Open in {activityProvider(activity) === 'gitlab' ? 'GitLab' : 'GitHub'}
+                                                <WorkspaceIcon name="popout" />
+                                            </Button>
+                                        )
+                                    }
                                     onCommit={(item) => onInspect?.(item, 'details')}
                                     loading={loading}
                                     error={!hasFileStatistics(activity) ? error : undefined}
                                     onRetry={() => onInspect?.(activity, 'details')}
                                 />
-                                {url && (
-                                    <Button variant="secondary" size="sm" onClick={() => run({ type: 'open', url })}>
-                                        Open in {activityProvider(activity) === 'gitlab' ? 'GitLab' : 'GitHub'}
-                                        <WorkspaceIcon name="popout" />
-                                    </Button>
-                                )}
                             </div>
                         </ScrollArea>
                     </TabsContent>

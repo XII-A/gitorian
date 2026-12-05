@@ -55,7 +55,7 @@
 }
 .hub-detail-meta dt {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: var(--space-2);
     color: var(--detail-muted);
     font-size: var(--text-xs);
@@ -63,6 +63,7 @@
 }
 .hub-detail-meta svg {
     flex: none;
+    align-self: center;
 }
 .hub-detail-meta dd {
     margin: 0;
@@ -418,9 +419,15 @@
     justify-content: center;
     gap: var(--space-2);
     min-height: var(--control-height-md);
-    margin-inline-end: auto;
     color: var(--text-secondary);
     text-decoration: none;
+}
+.hub-detail-footer .hub-detail-source-link {
+    margin-inline-end: auto;
+}
+.hub-detail-section .hub-detail-source-link {
+    text-decoration: underline;
+    text-underline-offset: var(--space-1);
 }
 .hub-detail-source-link:hover {
     color: var(--foreground);
