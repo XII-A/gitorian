@@ -36,6 +36,8 @@ export function ActivityDetails({
     onRetry: () => void
 }) {
     const repository = state.repositories.find((repo) => repo.id === activity.repositoryId)
+    const pullRequest = isPullRequest(activity)
+    const hasDescription = Boolean(activity.description.trim())
     return (
         <>
             <dl className="hub-detail-meta">
@@ -46,11 +48,10 @@ export function ActivityDetails({
                     </dt>
                     <dd>{repository?.name ?? 'Unknown repository'}</dd>
                 </div>
-                <ActivityBranches key={activity.id} activity={activity} activities={state.activities} />
                 <div>
                     <dt>
                         <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />
-                        {isPullRequest(activity) ? 'Activity date' : 'Date'}
+                        {pullRequest ? 'Activity date' : 'Date'}
                     </dt>
                     <dd>
                         <time dateTime={activity.date}>
@@ -65,15 +66,7 @@ export function ActivityDetails({
                         </time>
                     </dd>
                 </div>
-                <div>
-                    <dt>
-                        <UserRound size={16} strokeWidth={1.5} aria-hidden="true" />
-                        Author
-                    </dt>
-                    <dd className={activity.author ? 'hub-detail-author-value' : undefined}>
-                        {activity.author || 'Unknown author'}
-                    </dd>
-                </div>
+                <ActivityBranches key={activity.id} activity={activity} activities={state.activities} />
                 <div>
                     <dt>
                         <GitCompareArrows size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -81,6 +74,15 @@ export function ActivityDetails({
                     </dt>
                     <dd>
                         <code>{activity.base ?? (activity.kind === 'commit' ? 'Parent commit' : 'Not recorded')}</code>
+                    </dd>
+                </div>
+                <div>
+                    <dt>
+                        <UserRound size={16} strokeWidth={1.5} aria-hidden="true" />
+                        Author
+                    </dt>
+                    <dd className={activity.author ? 'hub-detail-author-value' : undefined}>
+                        {activity.author || 'Unknown author'}
                     </dd>
                 </div>
                 {activity.sha && (
@@ -100,39 +102,41 @@ export function ActivityDetails({
                     Deleted branches: {activity.deletedBranches.join(', ')}. History is retained.
                 </p>
             )}
-            {week && isPullRequest(activity) && (
-                <WeeklyPullRequestLifecycle
-                    activity={activity}
-                    state={state}
-                    week={week}
-                    surface={surface}
-                    onCommit={onCommit}
-                />
+            {(hasDescription || !pullRequest) && (
+                <section className="hub-detail-section" aria-label="Description">
+                    <h3>
+                        {activity.kind === 'commit'
+                            ? 'Commit message'
+                            : activity.kind === 'review'
+                              ? 'Review summary'
+                              : 'Description'}
+                    </h3>
+                    {hasDescription ? (
+                        <ActivityDescription activity={activity} repository={repository} />
+                    ) : (
+                        <p className="hub-detail-muted">
+                            {activity.kind === 'review' ? 'No written review summary.' : 'No description provided.'}
+                        </p>
+                    )}
+                </section>
             )}
-            <section className="hub-detail-section" aria-label="Description">
-                <h3>
-                    {activity.kind === 'commit'
-                        ? 'Commit message'
-                        : activity.kind === 'review'
-                          ? 'Review summary'
-                          : 'Description'}
-                </h3>
-                {activity.description.trim() ? (
-                    <ActivityDescription activity={activity} repository={repository} />
+            {pullRequest &&
+                (week ? (
+                    <WeeklyPullRequestLifecycle
+                        activity={activity}
+                        state={state}
+                        week={week}
+                        surface={surface}
+                        onCommit={onCommit}
+                    />
                 ) : (
-                    <p className="hub-detail-muted">
-                        {activity.kind === 'review' ? 'No written review summary.' : 'No description provided.'}
-                    </p>
-                )}
-            </section>
-            {!week && isPullRequest(activity) && (
-                <PullRequestLifecycle
-                    activity={activity}
-                    activities={state.activities}
-                    timezone={state.settings.timezone}
-                    refreshedAt={state.lastRefreshed}
-                />
-            )}
+                    <PullRequestLifecycle
+                        activity={activity}
+                        activities={state.activities}
+                        timezone={state.settings.timezone}
+                        refreshedAt={state.lastRefreshed}
+                    />
+                ))}
             <section className="hub-detail-section" aria-label="Changed files" aria-busy={loading}>
                 <div className="activity-files-heading">
                     <h3>Changed files</h3>

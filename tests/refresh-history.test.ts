@@ -149,9 +149,10 @@ async function retainedHistory() {
 }
 describe('retained Git history', () => {
     let history: Awaited<ReturnType<typeof retainedHistory>>
+    // Persisting a full 2,000-commit page plus its overflow can exceed the default hook timeout on Windows CI.
     beforeAll(async () => {
         history = await retainedHistory()
-    })
+    }, 30_000)
     afterAll(async () => {
         await history?.app.close()
     })

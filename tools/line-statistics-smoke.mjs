@@ -88,14 +88,15 @@ app.on('browser-window-created', (_, window) => {
                     singleTitle:${surface.startsWith('hub')} || (!!title && scope.getAttribute('aria-labelledby')===title.id && !scope.querySelector('.ws-details-content h2'))}
             })()`)
             writeFileSync(join(output, `hierarchy-${surface}.json`), JSON.stringify(hierarchy, null, 2))
+            const detailColor = hierarchy.date?.color
             if (
                 !hierarchy.singleTitle ||
                 hierarchy.headings.length < 2 ||
                 hierarchy.headings.some(
                     (heading) => heading.color !== hierarchy.repository.color || heading.weight !== '500'
                 ) ||
-                hierarchy.branch?.color !== hierarchy.repository.color ||
-                hierarchy.author?.color !== hierarchy.repository.color ||
+                hierarchy.branch?.color !== detailColor ||
+                hierarchy.author?.color !== detailColor ||
                 hierarchy.author?.weight !== '400' ||
                 hierarchy.repository.weight !== '500' ||
                 hierarchy.date?.color === hierarchy.repository.color
@@ -153,17 +154,20 @@ app.on('browser-window-created', (_, window) => {
             }
             pointerClick(await pointFor('.activity-files-heading h3'))
             await wait(
-                `!document.querySelector('.change-statistics-trigger').matches(':focus')`,
+                `!document.querySelector('.activity-files-heading .change-statistics-trigger').matches(':focus')`,
                 `${surface} unfocused state`
             )
             await capture('unfocused')
-            window.webContents.sendInputEvent({ type: 'mouseMove', ...(await pointFor('.change-statistics-trigger')) })
+            window.webContents.sendInputEvent({
+                type: 'mouseMove',
+                ...(await pointFor('.activity-files-heading .change-statistics-trigger'))
+            })
             await wait(
-                `document.querySelector('.change-statistics-trigger').matches(':hover') && !document.querySelector('.change-statistics-trigger').matches(':focus')`,
+                `document.querySelector('.activity-files-heading .change-statistics-trigger').matches(':hover') && !document.querySelector('.activity-files-heading .change-statistics-trigger').matches(':focus')`,
                 `${surface} hover without focus`
             )
             await capture('hover')
-            pointerClick(await pointFor('.change-statistics-trigger'))
+            pointerClick(await pointFor('.activity-files-heading .change-statistics-trigger'))
             await wait(`!!document.querySelector('.change-statistics-popover')`)
             await capture('open')
             await key('Escape')
@@ -364,7 +368,7 @@ app.on('browser-window-created', (_, window) => {
             window.webContents.sendInputEvent({ type: 'mouseDown', ...headingPoint, button: 'left', clickCount: 1 })
             window.webContents.sendInputEvent({ type: 'mouseUp', ...headingPoint, button: 'left', clickCount: 1 })
             await wait(
-                `!document.querySelector('.change-statistics-trigger').matches(':focus')`,
+                `!document.querySelector('.activity-files-heading .change-statistics-trigger').matches(':focus')`,
                 'Clicking the heading clears the line-count button focus'
             )
             await shot('workspace-counts-unfocused')

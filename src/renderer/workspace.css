@@ -100,6 +100,7 @@
     overflow: hidden;
 }
 .ws-inspector {
+    --inspector-gutter: var(--space-4);
     grid-column: 3;
     grid-row: 1;
     min-height: 0;
@@ -173,6 +174,8 @@
     color: var(--text-secondary);
 }
 .ws-writing {
+    --paper-width: 760px;
+    --paper-gutter: var(--space-8);
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -186,9 +189,9 @@
     flex: 1;
 }
 .ws-paper {
-    max-width: 760px;
+    max-width: var(--paper-width);
     margin-inline: auto;
-    padding: var(--space-10) var(--space-8) var(--space-16);
+    padding: var(--space-10) var(--paper-gutter) var(--space-16);
 }
 .ws-title {
     margin: 0 0 var(--space-6);
@@ -221,7 +224,8 @@
     gap: var(--space-3);
     justify-content: space-between;
     flex-wrap: wrap;
-    padding: var(--space-3) var(--space-6);
+    padding-block: var(--space-3);
+    padding-inline: max(var(--paper-gutter), calc((100% - var(--paper-width)) / 2 + var(--paper-gutter)));
     border-top: 1px solid var(--border);
     color: var(--text-secondary);
     font-size: var(--text-xs);
@@ -295,7 +299,6 @@
     border-radius: var(--radius-pill);
 }
 .ws-inspector-header {
-    --inspector-gutter: var(--space-4);
     --tabs-divider-color: transparent;
     flex: none;
     background: var(--surface-muted);
@@ -439,9 +442,7 @@
     color: var(--text-secondary);
     font-size: var(--text-xs);
 }
-.ws-details-content {
-    padding: var(--space-6);
-}
+
 .ws-details-content h2 {
     font-size: var(--text-lg);
     font-weight: 500;
@@ -453,18 +454,10 @@
     container: inspector-details / inline-size;
     overflow-wrap: anywhere;
     user-select: text;
-    padding-top: var(--space-3);
+    padding: var(--space-3) var(--inspector-gutter) var(--space-6);
 }
 .ws-details-content > button:last-child {
     margin-top: var(--space-6);
-}
-.ws-details-content .hub-detail-meta {
-    grid-template-columns: minmax(0, 1fr);
-}
-@container inspector-details (min-width: 440px) {
-    .ws-details-content .hub-detail-meta {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
 }
 .ws-related-space {
     position: relative;
@@ -473,8 +466,8 @@
 .ws-related-window {
     position: absolute;
     top: 0;
-    left: var(--space-3);
-    right: var(--space-3);
+    /* ActivityRow already insets its node and trailing action by space-4. */
+    inset-inline: calc(var(--inspector-gutter) - var(--space-4));
 }
 .ws-related-list {
     margin: 0;
@@ -626,7 +619,7 @@
 .ws-reference .ws-inspector-heading {
     padding: var(--space-4) var(--inspector-gutter) var(--space-3);
 }
-.ws-reference .ws-inspector-header {
+.ws-reference .ws-inspector {
     --inspector-gutter: var(--space-6);
 }
 .ws-reference .ws-diff-tools {
@@ -646,6 +639,11 @@
 .ws-reference-entry h1 {
     font-size: var(--text-3xl);
     font-weight: 400;
+}
+@media (min-width: 1101px) {
+    .writing-workspace:not([data-focus='true']) .ws-paper {
+        padding-block-start: var(--space-4);
+    }
 }
 @media (max-width: 1100px) {
     .ws-topbar {
@@ -671,7 +669,7 @@
         grid-template-rows: minmax(0, 1fr);
     }
     .ws-paper {
-        padding: var(--space-8);
+        padding-block: var(--space-8);
     }
     .ws-slash-hint {
         display: none;
@@ -683,16 +681,17 @@
         min-height: 100dvh;
     }
     .ws-topbar {
-        grid-template-columns: minmax(0, 1fr);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
         gap: var(--space-2);
         padding: var(--space-2) var(--space-4);
     }
-    .ws-date {
-        grid-column: 1;
-        grid-row: auto;
+    .ws-heading {
+        flex-basis: 100%;
     }
     .ws-utilities {
-        justify-self: center;
+        margin-inline-start: auto;
         flex-wrap: wrap;
         justify-content: flex-end;
         gap: var(--space-1);
@@ -728,14 +727,11 @@
         border-left: 0;
         border-top: 1px solid var(--border);
     }
-    .ws-paper {
-        padding: var(--space-8) var(--space-5);
+    .ws-writing {
+        --paper-gutter: var(--space-5);
     }
     .ws-title {
         font-size: var(--text-2xl);
-    }
-    .ws-writing-footer {
-        padding-inline: var(--space-4);
     }
     .ws-inspector-footer {
         flex-wrap: wrap;

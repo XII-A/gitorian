@@ -57,6 +57,7 @@ const mergeOnly = {
     ...pr,
     id: 'fixture:queue:38',
     title: 'Merge the queue cleanup',
+    description: '',
     changeRequestId: 'sample/pr/38',
     url: pr.url.replace('42', '38'),
     changeRequest: {
@@ -342,7 +343,7 @@ app.once('browser-window-created', (_, win) => {
                 ])
                 assert.deepEqual(
                     await js("[...document.querySelectorAll('.hub-detail-section h3')].map(e=>e.innerText)"),
-                    ['Lifecycle', 'Description', 'Changed files']
+                    ['Description', 'Lifecycle', 'Changed files']
                 )
                 assert.match(await js(el('[data-week-start] .pr-week-caption') + '.innerText'), /Oct 12.*18, 2026/)
                 assert.equal(await js("document.querySelectorAll('.pr-week-caption').length"), 1)
@@ -462,6 +463,7 @@ app.once('browser-window-created', (_, win) => {
                     assert.match(await js(el(remote) + '.innerText'), /Commit date recorded/)
                     assert.equal(await js("document.querySelectorAll('.pr-week code').length"), 0)
                     await checkHub(mergeOnly, ['opened', 'merged'], ['Oct 16'], 'hub-merge-only')
+                    assert.equal(await js(el('.hub-detail-dialog section[aria-label=Description]')), null)
                     await checkHub(opening, ['opened'], ['Oct 12'], 'hub-open-only')
                     await checkHub(historical, ['opened', 'commit', 'commit', 'closed'], ['Oct 13'], 'hub-historical')
                     assert.deepEqual(await js("[...document.querySelectorAll('.pr-week time')].map(e=>e.innerText)"), [
@@ -541,6 +543,7 @@ app.once('browser-window-created', (_, win) => {
             await click(row(mergeOnly.title))
             await wait("document.querySelector('.pr-week-workspace [data-week][data-kind=merged]')")
             assert.equal(await js("document.querySelectorAll('.pr-week-row').length"), 2)
+            assert.equal(await js(el('.ws-details-content section[aria-label=Description]')), null)
             await shot('workspace-merge-only')
             entry.search = new URLSearchParams({ reference: 'activity', id: pr.id }).toString()
             await win.loadURL(entry.href)
