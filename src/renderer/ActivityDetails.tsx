@@ -1,5 +1,6 @@
 import { CalendarDays, FolderGit2, GitCommitHorizontal, GitCompareArrows, UserRound } from 'lucide-react'
 import type { Activity, State } from '../shared/model'
+import type { ReactNode } from 'react'
 import { WeeklyPullRequestLifecycle } from './WeeklyPullRequestLifecycle'
 import { ActivityBranches } from './ActivityBranches'
 import { ActivityDescription } from './ActivityDescription'
@@ -23,6 +24,7 @@ export function ActivityDetails({
     error,
     week,
     surface,
+    sourceAction,
     onCommit,
     onRetry
 }: {
@@ -32,12 +34,14 @@ export function ActivityDetails({
     error?: string
     week?: string
     surface: 'hub' | 'workspace'
+    sourceAction?: ReactNode
     onCommit: (item: Activity) => void
     onRetry: () => void
 }) {
     const repository = state.repositories.find((repo) => repo.id === activity.repositoryId)
     const pullRequest = isPullRequest(activity)
     const hasDescription = Boolean(activity.description.trim())
+    const emptyFiles = activity.filesLoaded && activity.files.length === 0 && !error
     return (
         <>
             <dl className="hub-detail-meta">
@@ -97,11 +101,6 @@ export function ActivityDetails({
                     </div>
                 )}
             </dl>
-            {activity.deletedBranches.length > 0 && (
-                <p className="hub-detail-muted">
-                    Deleted branches: {activity.deletedBranches.join(', ')}. History is retained.
-                </p>
-            )}
             {(hasDescription || !pullRequest) && (
                 <section className="hub-detail-section" aria-label="Description">
                     <h3>
@@ -153,10 +152,11 @@ export function ActivityDetails({
                     </Alert>
                 ) : activity.files.length ? (
                     <ActivityFiles key={activity.id} files={activity.files} />
-                ) : activity.filesLoaded ? (
+                ) : emptyFiles ? (
                     <EmptyState
                         title="No changed files"
                         description="Reviews and metadata updates may have no file changes."
+                        action={sourceAction}
                     />
                 ) : (
                     <Button variant="secondary" size="sm" onClick={onRetry}>
@@ -164,6 +164,7 @@ export function ActivityDetails({
                     </Button>
                 )}
             </section>
+            {!emptyFiles && sourceAction}
         </>
     )
 }
