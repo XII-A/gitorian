@@ -5,6 +5,7 @@ Open activity details, review changed files and diffs, and move a read-only refe
 ## Sub-features
 
 - `inspect.hub`: activity opens details; cached reopening avoids a loading flash.
+- `inspect.branches`: the branch value and overflow count share one disclosure. Open it to read the exact names in order, including a lone long branch, and use Escape to return focus.
 - `inspect.mermaid`: open a PR description in hub, workspace and detached Details. Switch Diagram/Source, copy the exact source and try invalid input. Review embedded font appearance and resizing.
 - `inspect.files`: file filtering retains correct results and usable scroll position.
 - `inspect.reference`: pop-out and dock preserve the selected activity and citation destination.
@@ -31,6 +32,8 @@ Preconditions: `pnpm build`; `pnpm smoke` runs `tools/desktop-smoke.mjs`. Its fi
 ## Gotchas
 
 Run `pnpm verify hub-dialog` after a build for the Windows side-frame regression. The disposable repository journey opens real hub details, compares the native frame's left/right pixels before and after dimming, and requires stable root bounds and overflow through open/close. Portaled Arc dialog backdrops are clipped to the rounded content inset when native window chrome is present. Evidence retains before/after screenshots, geometry, actions, exit and cleanup results. This covers backdrop spill into the frame; it does not establish reproduction of every intermittent GPU rendering artifact.
+
+The same journey opens details for disposable Git commits with two long refs, one unbroken ref, and dozens of refs. Check that the branch summary stays on one line, the count is optically centered inside its pill in both trigger states, the panel shows exact names, and the list scrolls without expanding past the viewport. Retain the closed and open branch screenshots.
 
 The line-statistics journey measures header text baselines in both hub and workspace; require title/addition/deletion offsets within 0.5 CSS pixels in unfocused, hover, and popover-open states. Inspect `alignment-*.json` and the six state PNGs. `alignment-states.html` composes those real UI captures into one comparison.
 

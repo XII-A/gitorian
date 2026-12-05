@@ -104,7 +104,7 @@ Review startup failure in Hub and workspace. Check keyboard retry, optional diag
 
 The Hub uses the borderless waffle chart with stored activity only. `pnpm verify hub-dialog` captures `repository-waffle.png` using four disposable Git repositories with 18, 11, 7 and 4 commits. The expanded 40-activity timeline retains the desktop sticky-position check and `repository-sticky.png` capture before the existing dialog journey.
 
-The waffle shares the day chart's 260px width and right edge. Check that the week picker and overview start at the same edge and the timeline has a single gutter before the waffle. Both section titles share a baseline at rest. The repository heading centers against the docked filters. The card has no internal scrollbar or height cap.
+The waffle shares the day chart's 260px width and right edge. Check that the week picker and overview start at the same edge, the Settings glyph aligns with the shared trailing edge at rest, and the timeline has a single gutter before the waffle. Resize the window and check that the Settings button stays fully clickable when the header wraps. Both section titles share a baseline at rest. The repository heading centers against the docked filters. The card has no internal scrollbar or height cap.
 
 ## Large-list performance and identity regressions
 

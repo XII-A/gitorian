@@ -18,7 +18,10 @@ const samples = [
     { name: 'api-service', count: 7, title: 'Improve request validation' },
     { name: 'docs-site', count: 4, title: 'Document the new workflow' }
 ]
-const repositories = samples.map((sample) => {
+const longBranch = 't3/codebase-quality-guardrails'
+const singleBranch = 'review-' + 'longbranchname'.repeat(7)
+const manyBranches = Array.from({ length: 24 }, (_, index) => `review/${index + 1}-activity-projection`)
+const repositories = samples.map((sample, index) => {
     const repository = join(scratch, sample.name)
     mkdirSync(repository)
     const git = (...args) => execFileSync('git', args, { cwd: repository, windowsHide: true, stdio: 'ignore' })
@@ -26,6 +29,12 @@ const repositories = samples.map((sample) => {
     git('config', 'user.name', 'Fixture author')
     git('config', 'user.email', 'fixture@example.com')
     for (let i = 0; i < sample.count; i++) git('commit', '--allow-empty', '-m', `${sample.title} (${i + 1})`)
+    if (index === 0) {
+        git('branch', '-m', longBranch)
+        git('update-ref', `refs/remotes/origin/${longBranch}`, 'HEAD')
+    }
+    if (index === 1) for (const branch of manyBranches) git('branch', branch)
+    if (index === 2) git('branch', '-m', singleBranch)
     return repository
 })
 let importIndex = 0
@@ -151,12 +160,105 @@ app.on('browser-window-created', (_, window) => {
                 await pause(500)
                 assert.deepEqual((await measure()).root, before.root, 'Closing changed the app frame')
             }
+            const branchTrigger = '.hub-detail-branch-trigger'
+            const branchPopover = '.hub-detail-branch-popover[data-state="open"]'
+            /** @param {string} name */
+            const captureDialog = async (name) => {
+                const rect = await js(`(() => {
+                    const {x,y,width,height}=document.querySelector('.hub-detail-dialog').getBoundingClientRect()
+                    return {x:Math.floor(x),y:Math.floor(y),width:Math.ceil(width),height:Math.ceil(height)}
+                })()`)
+                writeFileSync(join(output, name + '.png'), (await window.webContents.capturePage(rect)).toPNG())
+            }
+            const assertBranchLayout = async () => {
+                const layout = await js(`(() => {
+                    const text = document.querySelector('.hub-detail-primary-branch')
+                    const trigger = text.closest('button')
+                    const panel = document.querySelector(${JSON.stringify(branchPopover)})
+                    const row = trigger.closest('dd').getBoundingClientRect()
+                    const button = trigger.getBoundingClientRect()
+                    const code = text.getBoundingClientRect()
+                    const popover = panel?.getBoundingClientRect()
+                    return {
+                        width: innerWidth,
+                        inline: code.height < 2 * parseFloat(getComputedStyle(text).lineHeight) && button.right <= row.right + 1,
+                        fits: !popover || (popover.left >= 0 && popover.right <= innerWidth + 1 && popover.top >= 0 && popover.bottom <= innerHeight + 1)
+                    }
+                })()`)
+                assert.ok(layout.inline && layout.fits, JSON.stringify(layout))
+                record({ action: 'Measure branch disclosure', ...layout })
+            }
+            const cdp = window.webContents.debugger
+            cdp.attach('1.3')
+            window.setContentSize(1280, 880)
+            for (const [index, refs] of [
+                [0, [longBranch, `origin/${longBranch}`]],
+                [1, ['main', ...manyBranches]],
+                [2, [singleBranch]]
+            ]) {
+                const sample = samples[index]
+                const title = `${sample.title} (${sample.count})`
+                await js(
+                    `[...document.querySelectorAll('.hub-activity')].find(row => row.textContent.includes(${JSON.stringify(title)})).click()`
+                )
+                await wait(`!!document.querySelector('${branchTrigger}')`)
+                await pause(400)
+                await assertBranchLayout()
+                if (index === 0) await captureDialog('branches-closed')
+                await js(`document.querySelector('${branchTrigger}').click()`)
+                await wait(`!!document.querySelector(${JSON.stringify(branchPopover)})`)
+                await pause(320)
+                const list = await js(
+                    `[...document.querySelectorAll('.hub-detail-branch-list code')].map(name => name.textContent)`
+                )
+                assert.deepEqual([...list].sort(), [...refs].sort(), 'Popover displays every exact ref')
+                const summary = await js(`document.querySelector('.hub-detail-primary-branch').textContent`)
+                assert.equal(list[0], summary, 'The summary ref comes first in the popover')
+                await assertBranchLayout()
+                if (index === 0) await captureDialog('branches-open')
+                if (index === 1) {
+                    const center = await js(`(() => {
+                        const {x,y,width,height} = document.querySelector('.hub-detail-branch-viewport').getBoundingClientRect()
+                        return {x:x+width/2,y:y+height/2}
+                    })()`)
+                    await cdp.sendCommand('Input.dispatchMouseEvent', {
+                        type: 'mouseWheel',
+                        ...center,
+                        deltaX: 0,
+                        deltaY: 240
+                    })
+                    await wait(`document.querySelector('.hub-detail-branch-viewport').scrollTop > 0`)
+                }
+                if (index === 2) {
+                    window.setMinimumSize(300, 400)
+                    for (const width of [1440, 1024, 768, 390, 320]) {
+                        window.setContentSize(width, 810)
+                        await wait(`Math.abs(innerWidth - ${width}) <= 2`)
+                        await assertBranchLayout()
+                    }
+                    window.setContentSize(1024, 810)
+                    window.webContents.setZoomFactor(2)
+                    await wait('Math.abs(innerWidth - 512) <= 2')
+                    await assertBranchLayout()
+                    window.webContents.setZoomFactor(1)
+                }
+                await js(
+                    `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}))`
+                )
+                await wait(
+                    `document.activeElement?.matches('${branchTrigger}') && !document.querySelector(${JSON.stringify(branchPopover)})`
+                )
+                await js(`document.querySelector('.hub-detail-dialog [aria-label="Close dialog"]').click()`)
+                await wait(`!document.querySelector('.hub-detail-dialog')`)
+            }
+            cdp.detach()
             writeFileSync(join(output, 'journey.json'), JSON.stringify({ passed: true }))
             window.close()
         } catch (error) {
             console.error(error)
             writeFileSync(join(output, 'failure.png'), (await window.webContents.capturePage()).toPNG())
-            app.exit(1)
+            process.exitCode = 1
+            window.close()
         }
     })
 })

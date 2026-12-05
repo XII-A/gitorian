@@ -74,6 +74,8 @@
     display: flex;
     align-items: center;
     margin-inline-start: auto;
+    /* Let the Settings button's transparent inset hang past the shared content edge. */
+    margin-inline-end: calc((17px - var(--control-height-sm)) / 2);
     justify-content: flex-end;
     flex-wrap: wrap;
     gap: var(--space-2);
