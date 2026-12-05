@@ -1,10 +1,6 @@
 import type { Activity, Repository } from '../shared/model'
 import { providerRemote } from '../shared/provider-accounts'
 
-export function showsEmptyChangedFiles(activity: Activity, error?: string) {
-    return activity.filesLoaded && activity.files.length === 0 && !error
-}
-
 export function activityProvider(activity: Activity) {
     if (activity.remoteSource) return activity.remoteSource.provider
     if (activity.url?.startsWith('https://gitlab.com/')) return 'gitlab'

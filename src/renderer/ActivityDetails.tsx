@@ -1,7 +1,6 @@
 import { CalendarDays, FolderGit2, GitCommitHorizontal, GitCompareArrows, UserRound } from 'lucide-react'
 import type { Activity, State } from '../shared/model'
 import type { ReactNode } from 'react'
-import { showsEmptyChangedFiles } from './activity-details'
 import { WeeklyPullRequestLifecycle } from './WeeklyPullRequestLifecycle'
 import { ActivityBranches } from './ActivityBranches'
 import { ActivityDescription } from './ActivityDescription'
@@ -42,7 +41,7 @@ export function ActivityDetails({
     const repository = state.repositories.find((repo) => repo.id === activity.repositoryId)
     const pullRequest = isPullRequest(activity)
     const hasDescription = Boolean(activity.description.trim())
-    const emptyFiles = showsEmptyChangedFiles(activity, error)
+    const emptyFiles = activity.filesLoaded && activity.files.length === 0 && !error
     return (
         <>
             <dl className="hub-detail-meta">
@@ -165,7 +164,7 @@ export function ActivityDetails({
                     </Button>
                 )}
             </section>
-            {surface === 'workspace' && !emptyFiles && sourceAction}
+            {!emptyFiles && sourceAction}
         </>
     )
 }
