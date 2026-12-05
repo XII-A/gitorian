@@ -148,15 +148,31 @@ app.on('browser-window-created', (_, window) => {
             writeFileSync(join(output, 'hub-filters-resting.png'), (await window.webContents.capturePage()).toPNG())
             await wait(`!!document.querySelector('.hub-header-sky canvas[data-ready]')`)
             await js(`window.skyCanvasBeforeScroll=document.querySelector('.hub-header-sky canvas')`)
+            const firstFilterLeft = () =>
+                js(`document.querySelector('.hub-filters .hub-filter-chip').getBoundingClientRect().left`)
+            const restingLeft = await firstFilterLeft()
+            const alignment = await js(`(()=>{
+                const box = selector => document.querySelector(selector).getBoundingClientRect();
+                return {
+                    titleOffset: box('.hub-section-heading h2').left - box('.hub-day-date').left,
+                    chevronOffset: box('.hub-line-metric svg').right - box('.project-filter svg.lucide-chevron-down').right,
+                    firstInset: box('.hub-filter-chip').left - box('.hub-filter-types').left
+                };
+            })()`)
+            writeFileSync(join(output, 'hub-alignment.json'), JSON.stringify(alignment, null, 2))
+            if (
+                Math.abs(alignment.titleOffset) > 1 ||
+                Math.abs(alignment.chevronOffset) > 1 ||
+                alignment.firstInset !== 6
+            )
+                throw new Error('Hub heading, trailing chevrons or filter inset moved out of alignment')
             await js(
                 `(()=>{const v=document.querySelector('.hub-scroll').firstElementChild;v.scrollTop+=document.querySelector('.hub-filter-sentinel').getBoundingClientRect().top-v.getBoundingClientRect().top+20})()`
             )
             await wait(`document.querySelector('.hub-filter-dock').hasAttribute('data-stuck')`)
             await new Promise((done) => setTimeout(done, 300))
-            await js(
-                `(()=>{const row=document.querySelector('.hub-filters .activity-filter-items');const style=getComputedStyle(row);document.querySelector('.hub-filter-dock').style.width=(Array.from(row.children).reduce((sum,n)=>sum+n.getBoundingClientRect().width,0)+(row.children.length-1)*parseFloat(style.columnGap)+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+8)+'px'})()`
-            )
-            await new Promise((done) => setTimeout(done, 100))
+            if (Math.abs((await firstFilterLeft()) - restingLeft) > 1)
+                throw new Error('Docking shifted the first Hub filter horizontally')
             await js(`document.querySelector('.hub-filters .activity-day-filter [role="combobox"]').click()`)
             await wait(
                 `!!Array.from(document.querySelectorAll('[role="option"]')).find(n=>n.textContent.includes('Wednesday'))`
@@ -166,7 +182,7 @@ app.on('browser-window-created', (_, window) => {
             )
             await new Promise((done) => setTimeout(done, 500))
             const changedLabelStart = await js(
-                `(()=>{const v=document.querySelector('.hub-filters .activity-filter-viewport');v.scrollLeft=0;return v.querySelector('.activity-filter-items').firstElementChild.getBoundingClientRect().left-v.getBoundingClientRect().left})()`
+                `(()=>{const v=document.querySelector('.hub-filters');return v.querySelector('.hub-filter-chip').getBoundingClientRect().left-v.getBoundingClientRect().left})()`
             )
             writeFileSync(
                 join(output, 'hub-filter-label-change.json'),
@@ -180,39 +196,26 @@ app.on('browser-window-created', (_, window) => {
             writeFileSync(join(output, 'hub-day-label.json'), JSON.stringify(dayLabel, null, 2))
             if (!dayLabel || Number(dayLabel.fullWidth) > Number(dayLabel.width) + 1)
                 throw new Error('Selected day label is truncated')
+            writeFileSync(join(output, 'hub-filters-docked.png'), (await window.webContents.capturePage()).toPNG())
             const reachability = await js(`(async()=>{
                 const dock=document.querySelector('.hub-filter-dock');
-                const viewport=dock.querySelector('.activity-filter-viewport');
-                const row=dock.querySelector('.activity-filter-items');
                 const observations=[];
                 for(const width of [320,480,630,760]) {
                     dock.style.width=width+'px';
                     await new Promise(resolve=>setTimeout(resolve,100));
-                    viewport.scrollLeft=viewport.scrollWidth;
-                    viewport.scrollLeft=0;
-                    await new Promise(resolve=>setTimeout(resolve,100));
-                    observations.push({width,start:row.firstElementChild.getBoundingClientRect().left-viewport.getBoundingClientRect().left});
+                    const bounds=dock.getBoundingClientRect();
+                    const fits=[...dock.querySelectorAll('.hub-filter-chip,[role="combobox"]')].every(control=>{
+                        const r=control.getBoundingClientRect();
+                        return r.width>0&&r.left>=bounds.left-1&&r.right<=bounds.right+1;
+                    });
+                    observations.push({width,fits});
                 }
                 dock.style.width='';
                 return observations;
             })()`)
             writeFileSync(join(output, 'hub-filter-reachability.json'), JSON.stringify(reachability, null, 2))
-            if (reachability.some((value) => value.start < 0))
-                throw new Error('First hub chip is unreachable at scroll start')
-            writeFileSync(join(output, 'hub-filters-docked.png'), (await window.webContents.capturePage()).toPNG())
-            writeFileSync(
-                join(output, 'hub-filter-spacing.json'),
-                JSON.stringify(
-                    await js(`(()=>{
-                const dock=document.querySelector('.hub-filter-dock').getBoundingClientRect();
-                const items=document.querySelector('.hub-filters .activity-filter-items');
-                return {leading:items.firstElementChild.getBoundingClientRect().left-dock.left,
-                    trailing:dock.right-items.lastElementChild.getBoundingClientRect().right};
-            })()`),
-                    null,
-                    2
-                )
-            )
+            if (reachability.some((value) => !value.fits))
+                throw new Error('Hub filters must remain reachable when controls wrap')
             await js(`document.querySelector('.hub-filter-dock').style.width='320px'`)
             await new Promise((done) => setTimeout(done, 300))
             writeFileSync(

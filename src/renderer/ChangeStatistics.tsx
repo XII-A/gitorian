@@ -216,7 +216,7 @@ export function WeeklyLineMetric({ activities }: { activities: Activity[] }) {
                         <span className="line-deletions">−{metricNumber(total.deletions)}</span>
                     </span>
                     {missing > 0 && <span className="line-counts-note">(partial)</span>}
-                    <ChevronDown size={14} aria-hidden="true" />
+                    <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
                 </Button>
             </PopoverTrigger>
             <PopoverContent className="change-statistics-popover" align="end" aria-label="Weekly line change breakdown">
