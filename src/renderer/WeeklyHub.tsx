@@ -3,7 +3,6 @@ import { JournalCommandPalette } from './JournalCommandPalette'
 import { activityLink } from './workspace-model'
 import { summarizeRepositoryActivity } from './repository-markers'
 import { RepositoryActivity } from './RepositoryActivity'
-import { ActivityFilterStrip } from './ActivityFilterStrip'
 import { AppUpdateButton, useReadyUpdate } from './AppUpdates'
 import { ActivitySourcesButton } from './ActivitySourcesButton'
 import { Alert } from './components/arc/alert/alert'
@@ -88,7 +87,7 @@ function SetupPanel({ children, reduced }: { children: ReactNode; reduced: boole
 /** Observe the original flow position, never the moving sticky surface. */
 function HubFilterDock({ children }: { children: ReactNode }) {
     const sentinel = useRef<HTMLDivElement>(null)
-    const dock = useRef<HTMLDivElement>(null)
+    const dock = useRef<HTMLElement>(null)
     const [stuck, setStuck] = useState(false)
     useEffect(() => {
         const marker = sentinel.current
@@ -103,14 +102,24 @@ function HubFilterDock({ children }: { children: ReactNode }) {
             { root: viewport, rootMargin: `-${inset}px 0px 0px 0px`, threshold: [0, 1] }
         )
         observer.observe(marker)
-        return () => observer.disconnect()
+        // Day headings pin immediately below this header, including when its controls wrap.
+        const timeline = surface.closest<HTMLElement>('.hub-timeline')
+        const resize = new ResizeObserver(() => {
+            timeline?.style.setProperty('--hub-filter-height', `${surface.offsetHeight}px`)
+        })
+        resize.observe(surface)
+        return () => {
+            observer.disconnect()
+            resize.disconnect()
+            timeline?.style.removeProperty('--hub-filter-height')
+        }
     }, [])
     return (
         <>
             <div ref={sentinel} className="hub-filter-sentinel" aria-hidden="true" />
-            <div ref={dock} className="hub-filter-dock" data-stuck={stuck || undefined}>
+            <header ref={dock} className="hub-filter-dock hub-filters" data-stuck={stuck || undefined}>
                 {children}
-            </div>
+            </header>
         </>
     )
 }
@@ -256,7 +265,7 @@ export function WeeklyHub({
     )
     const filters = (
         <HubFilterDock>
-            <ActivityFilterStrip className="hub-filters">
+            <div className="hub-filter-group hub-filter-types" role="group" aria-label="Activity type">
                 {(['all', 'commit', 'change-request'] as const).map((value) => (
                     <Button
                         variant="ghost"
@@ -271,9 +280,11 @@ export function WeeklyHub({
                         <AnimatedCounter variant="inline" value={selection.counts[value]} />
                     </Button>
                 ))}
+            </div>
+            <div className="hub-filter-group hub-filter-scope" role="group" aria-label="Day and project">
                 <ActivityDayFilter week={start} value={dayFilter.day} onValueChange={dayFilter.setDay} />
                 <ProjectFilter repositories={repositories} value={project} onValueChange={setProject} />
-            </ActivityFilterStrip>
+            </div>
         </HubFilterDock>
     )
     const empty = (
