@@ -2,7 +2,7 @@ import { renderEmoji } from './provider-emoji'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ArrowRight, ExternalLink, GitCommitHorizontal, GitPullRequest } from 'lucide-react'
 import { type Activity, type State } from '../shared/model'
-import { Button } from './components/arc/button/button'
+import { Button, GhostButtonLink } from './components/arc/button/button'
 import { Dialog, DialogContent } from './components/arc/dialog/dialog'
 import { ScrollArea } from './components/arc/scroll-area/scroll-area'
 import { Badge } from './components/arc/badge/badge'
@@ -181,7 +181,7 @@ export function HubActivityDialog({
                         {detailsPane}
                         <footer className="hub-detail-footer">
                             {activity.url && (
-                                <a
+                                <GhostButtonLink
                                     className="hub-detail-source-link"
                                     href={activity.url}
                                     target="_blank"
@@ -189,7 +189,7 @@ export function HubActivityDialog({
                                 >
                                     View on {activityProvider(activity) === 'gitlab' ? 'GitLab' : 'GitHub'}
                                     <ExternalLink size={16} strokeWidth={1.5} aria-hidden="true" />
-                                </a>
+                                </GhostButtonLink>
                             )}
                             <Button
                                 onClick={() => {

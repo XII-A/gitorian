@@ -718,6 +718,7 @@ export class JournalEngine {
                 .all()
         return activitySchema.parse({
             ...row,
+            contextOnly: row.journaled ? undefined : true,
             previousSource:
                 !!row.remoteSource &&
                 !row.localQualified &&
@@ -769,7 +770,7 @@ export class JournalEngine {
             .all()
         return this.hydrateActivities(rows)
     }
-    private putActivity(input: Activity, preserveDecisions: boolean, journaled = true) {
+    private putActivity(input: Activity, preserveDecisions: boolean, journaled = !input.contextOnly) {
         const incoming = activitySchema.parse(input)
         const previous = preserveDecisions ? this.activity(incoming.id) : undefined
         const a = previous
@@ -1678,15 +1679,38 @@ export class JournalEngine {
                   .all()
             : []
         const records = new Map(rows.map((row) => [row.id, row]))
+        const requestsByRepository = new Map<string, Set<string>>()
+        for (const row of rows) {
+            if (row.kind !== 'change-request' && row.kind !== 'opened' && row.kind !== 'merged') continue
+            const requests = requestsByRepository.get(row.repositoryId) ?? new Set<string>()
+            requests.add(row.id)
+            requests.add(row.changeRequestId ?? row.id.replace(/:(opened|merged)$/, ''))
+            requestsByRepository.set(row.repositoryId, requests)
+        }
+        for (const [repositoryId, requests] of requestsByRepository) {
+            const commits = this.db
+                .select()
+                .from(t.activities)
+                .where(
+                    and(
+                        eq(t.activities.repositoryId, repositoryId),
+                        inArray(t.activities.changeRequestId, [...requests]),
+                        eq(t.activities.kind, 'commit')
+                    )
+                )
+                .all()
+            for (const commit of commits) {
+                ids.add(commit.id)
+                records.set(commit.id, commit)
+            }
+        }
         state.activities = this.hydrateActivities([...ids].flatMap((id) => (records.has(id) ? [records.get(id)!] : [])))
+        // A page of large requests can carry more commit IDs than SQLite bind parameters.
+        const includedIds = sql`(SELECT value FROM json_each(${JSON.stringify([...ids])}))`
         const entryIds = new Set(state.drafts.flatMap((d) => (d.publishedEntryId ? [d.publishedEntryId] : [])))
         if (view?.entryId) entryIds.add(view.entryId)
         const links = ids.size
-            ? this.db
-                  .select()
-                  .from(t.coverage)
-                  .where(inArray(t.coverage.activityId, [...ids]))
-                  .all()
+            ? this.db.select().from(t.coverage).where(inArray(t.coverage.activityId, includedIds)).all()
             : []
         for (const link of links) entryIds.add(link.entryId)
         state.coverage = links.map((l) => ({
@@ -1706,7 +1730,7 @@ export class JournalEngine {
             ? this.db
                   .select()
                   .from(t.revisions)
-                  .where(inArray(t.revisions.activityId, [...ids]))
+                  .where(inArray(t.revisions.activityId, includedIds))
                   .all()
                   .map((row) => ({
                       id: row.id,

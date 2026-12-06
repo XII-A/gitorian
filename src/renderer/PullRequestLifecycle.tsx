@@ -3,7 +3,7 @@ import { GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, Gi
 import type { Activity } from '../shared/model'
 import { Badge, type BadgeTone } from './components/arc/badge/badge'
 import { Timeline, type TimelineEvent } from './components/arc/timeline/timeline'
-import { changeRequestContext } from './pull-request'
+import { capturedRequestCommits, changeRequestContext } from './pull-request'
 
 const statuses = {
     open: { label: 'Open', Icon: GitPullRequest, tone: 'info' },
@@ -55,13 +55,15 @@ export function PullRequestLifecycle({
             title: `Opened ${requestName}`,
             icon: <GitPullRequest aria-hidden="true" />
         })
-    if (context.latestCommitAt && context.latestCommitAt !== context.openedAt)
+    if (context.latestCommitAt && context.latestCommitAt !== context.openedAt) {
+        const commits = capturedRequestCommits(context.canonical, activities)
         events.push({
             id: 'commit',
             at: context.latestCommitAt,
-            title: 'Latest commit',
+            title: commits.get(Date.parse(context.latestCommitAt))?.[0].title ?? 'Latest commit',
             icon: <GitCommitHorizontal aria-hidden="true" />
         })
+    }
     if (context.mergedAt)
         events.push({
             id: 'merged',

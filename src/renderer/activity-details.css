@@ -451,19 +451,9 @@
     border-top: 1px solid var(--border);
 }
 .hub-detail-source-link {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    min-height: var(--control-height-md);
+    flex-shrink: 0;
+    margin-inline-start: calc(-1 * var(--space-4));
     margin-inline-end: auto;
-    color: var(--text-secondary);
-    text-decoration: none;
-}
-.hub-detail-source-link:hover {
-    color: var(--foreground);
-    text-decoration: underline;
-    text-underline-offset: var(--space-1);
 }
 @media (max-width: 480px) {
     .hub-detail-dialog {
@@ -480,5 +470,8 @@
     }
     .hub-detail-footer > * {
         width: 100%;
+    }
+    .hub-detail-source-link {
+        margin-inline: 0;
     }
 }

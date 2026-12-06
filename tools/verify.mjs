@@ -194,6 +194,7 @@ if (mode === 'doctor') {
             writeFileSync(join(output, 'run.json'), JSON.stringify(report, null, 2))
             child.stdout.on('data', (data) => appendFileSync(join(output, 'stdout.log'), data))
             child.stderr.on('data', (data) => appendFileSync(join(output, 'stderr.log'), data))
+            const timeout = mode === 'pr-week' ? 120_000 : 90_000
             const timer = setTimeout(() => {
                 report.timedOut = true
                 try {
@@ -204,7 +205,7 @@ if (mode === 'doctor') {
                     report.terminationError = String(error)
                     child.kill('SIGKILL')
                 }
-            }, 90000)
+            }, timeout)
             child.once('error', (error) => {
                 clearTimeout(timer)
                 reject(new Error(String(error)))
@@ -385,6 +386,9 @@ if (mode === 'doctor') {
                           'hub-dialog-windowed.png',
                           'hub-dialog-maximized.png',
                           'hub-dialog-restored.png',
+                          'source-hover-light.png',
+                          'source-hover-dark.png',
+                          'source-hover-narrow.png',
                           'journey.json'
                       ]
                     : mode === 'publishing'
@@ -478,6 +482,13 @@ if (mode === 'doctor') {
             report.evidenceRetained = [
                 'hub-boundary.png',
                 'workspace-boundary.png',
+                'hub-lifecycle-hover.png',
+                'workspace-lifecycle-hover.png',
+                'hub-all-in-week.png',
+                'hub-starts-in-week-later.png',
+                'workspace-starts-in-week-later.png',
+                'hub-native-commit.png',
+                'workspace-native-commit.png',
                 'workspace-related.png',
                 'reference-no-week.png',
                 'journey.json'

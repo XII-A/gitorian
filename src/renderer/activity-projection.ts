@@ -14,6 +14,7 @@ export function rangeActivities(state: ActivityRangeState, start: string, end: s
     const items: Activity[] = []
     const pulls = new Map<string, Activity[]>()
     for (const activity of state.activities) {
+        if (activity.contextOnly) continue
         if (activity.previousSource && !includePrevious) continue
         if (!activeRepositories.has(activity.repositoryId)) continue
         if (isPullRequest(activity)) {

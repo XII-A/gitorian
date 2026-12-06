@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { Effect } from 'effect'
 import { expect, it } from 'vitest'
 import { makeGitLab } from '../src/main/gitlab'
+import { contributionEvidenceVersion } from '../src/shared/activity-history'
 import type { Repository } from '../src/shared/model'
 import { filesFromDiff } from '../src/main/diff-files'
 import { sampleState } from './workspace-fixture'
@@ -60,6 +61,49 @@ it('discovers old review-only contributions using stable note dates', async () =
         ['2026-10-25T10:00:00Z', 'Please handle failure']
     ])
     expect(events.some((e) => e.title.includes('Approved'))).toBe(false)
+})
+
+it('retains the authored commit and collaborator context on a contributed merge request', async () => {
+    const repo = {
+        ...sampleState('2026-10-05').repositories[0],
+        remote: 'https://gitlab.com/team/sub/repo',
+        emails: ['me@example.test']
+    }
+    const mr = {
+        iid: 4,
+        author: { id: 11, username: 'other' },
+        title: 'Polish',
+        created_at: '2026-10-05T10:00:00Z',
+        source_branch: 'topic',
+        target_branch: 'main',
+        diff_refs: { base_sha: 'base', head_sha: 'head' }
+    }
+    const commits = ['ME@example.test', 'teammate@example.test'].map((email, index) => ({
+        id: String(index),
+        author_email: email,
+        title: 'Polish',
+        message: 'Polish',
+        authored_date: mr.created_at,
+        web_url: `https://gitlab.com/team/sub/repo/-/commit/${index}`
+    }))
+    const client = makeGitLab(
+        <A>(path: string) =>
+            Effect.succeed(
+                (path.includes('/commits?')
+                    ? commits
+                    : path.includes('/notes?')
+                      ? []
+                      : path.includes('/merge_requests?')
+                        ? [mr]
+                        : mr) as A
+            ),
+        '42'
+    )
+    const events = await Effect.runPromise(client.activities(repo, 'me', []))
+    expect(events.filter((e) => e.kind === 'commit').map((e) => [e.author, !!e.contextOnly, e.url])).toEqual([
+        ['ME@example.test', false, 'https://gitlab.com/team/sub/repo/-/commit/0'],
+        ['teammate@example.test', true, 'https://gitlab.com/team/sub/repo/-/commit/1']
+    ])
 })
 
 it('rejects incomplete merge-request evidence and preserves rename metadata in complete patches', async () => {
@@ -136,12 +180,12 @@ it('advances reconciliation past already-incomplete merge requests', async () =>
         updated_at: '2026-10-06T00:00:00Z'
     }))
     const incomplete = Object.fromEntries(
-        mrs
-            .slice(0, 5)
-            .map((mr) => [
-                `${mr.iid}:${createHash('sha256').update(JSON.stringify(mr)).digest('hex')}`,
-                'Unavailable evidence'
-            ])
+        mrs.slice(0, 5).map((mr) => [
+            `${mr.iid}:${createHash('sha256')
+                .update(JSON.stringify([contributionEvidenceVersion, mr]))
+                .digest('hex')}`,
+            'Unavailable evidence'
+        ])
     )
     const calls: string[] = []
     const client = makeGitLab(
