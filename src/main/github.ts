@@ -6,6 +6,7 @@ import { HttpError, TransportError } from './http'
 import { Effect } from 'effect'
 import { fingerprint, githubRemote } from './git'
 import { remoteConfiguration } from '../shared/provider-accounts'
+import { contributionEvidenceVersion } from '../shared/activity-history'
 import type { ActivityScan } from './contribution-reader'
 interface User {
     login: string
@@ -34,6 +35,8 @@ interface Pull {
 }
 interface Commit {
     sha: string
+    html_url?: string
+    author?: { login?: string } | null
     commit: {
         author: {
             email: string
@@ -163,7 +166,8 @@ export function makeGitHub(providerRequest: GitHubRequest) {
                         repository.emails,
                         summary.state,
                         summary.draft,
-                        summary.closed_at
+                        summary.closed_at,
+                        contributionEvidenceVersion
                     ])
                     if (scan.versions?.[String(summary.number)] === version) continue
                     if (hydrated >= 20) {
@@ -193,15 +197,20 @@ export function makeGitHub(providerRequest: GitHubRequest) {
                     if (!detail) continue
                     const { commits, reviews } = detail
                     const id = `${repository.id}:pr:${pr.number}`
-                    const mine = commits.filter((commit) =>
+                    const mine = (commit: Commit) =>
+                        commit.author?.login?.toLowerCase() === login.toLowerCase() ||
                         repository.emails.some(
                             (email) => email.toLowerCase() === commit.commit.author.email.toLowerCase()
                         )
-                    )
                     const myReviews = reviews.filter(
                         (review) => review.user.login === login && review.submitted_at && review.state !== 'PENDING'
                     )
-                    if (pr.user.login !== login && !mine.length && !myReviews.length && !trackedPrIds.includes(id)) {
+                    if (
+                        pr.user.login !== login &&
+                        !commits.some(mine) &&
+                        !myReviews.length &&
+                        !trackedPrIds.includes(id)
+                    ) {
                         if (scan.versions) scan.versions[String(summary.number)] = version
                         yield* scan.checkpoint?.(page, false) ?? Effect.void
                         yield* pages.complete
@@ -284,12 +293,14 @@ export function makeGitHub(providerRequest: GitHubRequest) {
                             title: `Merged ${common.title}`,
                             integrationSha: pr.merge_commit_sha ?? undefined
                         })
-                    for (const commit of mine)
+                    for (const commit of commits)
                         batch.push({
                             ...common,
                             id: `${repository.id}:commit:${commit.sha}`,
                             kind: 'commit',
                             sha: commit.sha,
+                            contextOnly: mine(commit) ? undefined : true,
+                            url: commit.html_url ?? `https://github.com/${remote}/commit/${commit.sha}`,
                             author: commit.commit.author.email,
                             date: commit.commit.author.date,
                             title: commit.commit.message.split('\n')[0],

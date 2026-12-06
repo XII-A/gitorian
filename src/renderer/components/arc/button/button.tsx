@@ -3,7 +3,7 @@
 import { forwardRef, isValidElement, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { ButtonHTMLAttributes, ReactNode, Ref, RefObject } from 'react'
 import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useReducedMotion } from 'motion/react'
-import type { TargetAndTransition, Variants } from 'motion/react'
+import type { HTMLMotionProps, TargetAndTransition, Variants } from 'motion/react'
 import { motionTokens } from '../motion-tokens'
 import styles from './button.module.css'
 
@@ -24,7 +24,7 @@ export interface ButtonProps extends Omit<
 
 /** Icon buttons press a little deeper, wide buttons a little less, so every size reads as the same push. */
 const pressVariants: Variants = {
-    pressed: (button: RefObject<HTMLButtonElement | null>) => {
+    pressed: (button: RefObject<HTMLElement | null>) => {
         const width = button.current?.offsetWidth ?? 0
         return {
             scale: width > 220 ? 0.985 : width && width <= 48 ? 0.96 : 0.97,
@@ -237,5 +237,21 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 })
 
 Button.displayName = 'Button'
+
+export function GhostButtonLink({ className, ...props }: HTMLMotionProps<'a'>) {
+    const link = useRef<HTMLAnchorElement>(null)
+    const reduced = useReducedMotion()
+    return (
+        <motion.a
+            {...props}
+            ref={link}
+            className={[styles.button, styles.ghost, styles.md, className].filter(Boolean).join(' ')}
+            custom={link}
+            variants={pressVariants}
+            whileTap={reduced ? undefined : 'pressed'}
+            transition={motionTokens.spring.snappy}
+        />
+    )
+}
 
 export default Button

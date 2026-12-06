@@ -4,7 +4,9 @@ import { seedJournal } from './seed-journal.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { pathToFileURL } from 'node:url'
 import { resolve, join } from 'node:path'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as pause } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
@@ -90,9 +92,76 @@ const historical = {
         commitDates: ['2026-10-13T12:00:00Z', '2026-10-23T12:00:00Z']
     }
 }
+const repository = state.repositories[0]
+repository.path = join(process.env.GITORIAN_VERIFY_STATE, 'mobile-app')
+mkdirSync(repository.path)
+const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+const git = (args, env = gitEnv) =>
+    execFileSync('git', args, { cwd: repository.path, env, encoding: 'utf8', windowsHide: true }).trim()
+git(['init', '-q', '-b', 'main'])
+const banner = {
+    ...opening,
+    id: 'fixture:banner:43',
+    changeRequestId: 'sample/pr/43',
+    url: pr.url.replace('42', '43'),
+    title: 'Explain paused uploads in the offline banner',
+    description: 'Show a recovery hint when an upload pauses.',
+    branches: ['fix/offline-banner'],
+    changeRequest: { status: 'open', openedAt: opening.date, commitDates: [] }
+}
+const makeCommit = (title, author, date, file, content, contextOnly) => {
+    const identity = {
+        ...gitEnv,
+        GIT_AUTHOR_NAME: author.split('@')[0],
+        GIT_AUTHOR_EMAIL: author,
+        GIT_AUTHOR_DATE: date,
+        GIT_COMMITTER_NAME: 'Fixture',
+        GIT_COMMITTER_EMAIL: 'fixture@example.test',
+        GIT_COMMITTER_DATE: date
+    }
+    writeFileSync(join(repository.path, file), content)
+    git(['add', '--', file])
+    git(['commit', '-q', '-m', title], identity)
+    const sha = git(['rev-parse', 'HEAD'])
+    banner.changeRequest.commitDates.push(date)
+    return {
+        ...commit,
+        id: `${repository.id}:commit:${sha}`,
+        changeRequestId: banner.changeRequestId,
+        branches: banner.branches,
+        sha,
+        url: `${repository.remote}/commit/${sha}`,
+        author,
+        date,
+        title,
+        description: title,
+        files: [],
+        filesLoaded: false,
+        weeklyChangeSummary: undefined,
+        contextOnly,
+        localQualified: false
+    }
+}
+const collaborator = makeCommit(
+    'Explain why uploads are paused',
+    'jules@users.noreply.github.com',
+    '2026-10-14T12:10:00Z',
+    'offline-banner.ts',
+    'export const hint = "Reconnect to resume uploads."\n',
+    true
+)
+const latest = makeCommit(
+    'Cover reconnection in the banner test',
+    'alex@example.com',
+    '2026-10-22T09:15:00Z',
+    'offline-banner.test.ts',
+    'import { hint } from "./offline-banner"\nconsole.assert(hint.includes("Reconnect"))\n',
+    false
+)
+banner.date = latest.date
 // An unrelated commit at the exact same instant must leave the date-only row anonymous.
 state.activities[2].date = pr.changeRequest.commitDates[0]
-state.activities = [pr, commit, old, mergeOnly, opening, historical, ...state.activities.slice(2, 7)]
+state.activities = [pr, commit, old, mergeOnly, opening, historical, banner, ...state.activities.slice(2, 7)]
 state.diffs = {}
 await seedJournal(profile, state)
 // This journal already covers the fixture week. Loading it should never acquire missing folders.
@@ -100,6 +169,7 @@ const { JournalDatabase } = await tsImport('../src/main/journal-database.ts', im
 const { gitConfiguration } = await tsImport('../src/shared/activity-history.ts', import.meta.url)
 const database = await JournalDatabase.open(join(profile, 'journal.sqlite'))
 try {
+    await database.applyAcquisitionBatch({ activities: [collaborator, latest] })
     for (const repo of state.repositories) {
         await database.saveCheckpoint('git:' + String(repo.id), {
             status: 'idle',
@@ -139,7 +209,9 @@ app.once('browser-window-created', (_, win) => {
                 win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
                 await wait(`(${expr}).matches(':hover')`)
                 assert.equal(await js(`getComputedStyle(${expr}).cursor`), 'pointer')
-                assert.notEqual(await js(`getComputedStyle(${expr}).backgroundColor`), 'rgba(0, 0, 0, 0)')
+                await wait(
+                    "Number(getComputedStyle(document.querySelector('.pr-week .activity-hover-highlight')).opacity) > 0.99"
+                )
             }
             win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
             win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
@@ -152,6 +224,15 @@ app.once('browser-window-created', (_, win) => {
         const shot = async (name) => {
             await pause(450)
             writeFileSync(join(output, String(name) + '.png'), (await win.webContents.capturePage()).toPNG())
+        }
+        const capturePanel = async (name, surface) => {
+            const selector = surface === 'hub' ? '.hub-detail-dialog' : '.ws-inspector'
+            const rect = await js(`(() => {
+                const r = document.querySelector('${selector}').getBoundingClientRect()
+                const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y))
+                return { x, y, width: Math.min(innerWidth, Math.ceil(r.right)) - x, height: Math.min(innerHeight, Math.ceil(r.bottom)) - y }
+            })()`)
+            writeFileSync(join(output, String(name) + '.png'), (await win.webContents.capturePage(rect)).toPNG())
         }
         try {
             const entry = new URL(win.webContents.getURL())
@@ -258,11 +339,55 @@ app.once('browser-window-created', (_, win) => {
                     await js("[...document.querySelectorAll('.pr-week-list [data-week] time')].map(e=>e.innerText)"),
                     selectedDates
                 )
-                assert.equal(await js("document.querySelectorAll('[data-week-start] .pr-week-caption').length"), 1)
+                const startsInWeek = await js("document.querySelector('.pr-week-list li').hasAttribute('data-week')")
+                assert.equal(
+                    await js("document.querySelectorAll('[data-week-start] .pr-week-caption').length"),
+                    startsInWeek ? 0 : 1
+                )
+                assert.equal(
+                    await js("document.querySelector('.pr-week-heading').innerText.includes('Oct 12')"),
+                    startsInWeek
+                )
                 if (activity.id === historical.id) await captureBoundary('hub')
                 else await shot(name)
             }
             const interactions = []
+            const glideChecks = []
+            const move = async (selector) => {
+                const point = await js(`(() => {
+                    const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
+                    return {x:Math.round(r.right - 16), y:Math.round(r.y + r.height / 2)}
+                })()`)
+                win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
+                await wait(`(${el(selector)}).matches(':hover')`)
+                return point
+            }
+            const traceGlide = async (surface, reduced = false) => {
+                // Start sampling on the native pointer move so the first frame is retained.
+                await js(`document.querySelector('a.pr-week-row').addEventListener('pointermove', () => {
+                    window.glideFrames = new Promise(resolve => {
+                        const pill = document.querySelector('.pr-week .activity-hover-highlight')
+                        const target = document.querySelector('a.pr-week-row')
+                        const frames = []
+                        const sample = () => {
+                            frames.push(pill.getBoundingClientRect().y - target.getBoundingClientRect().y)
+                            if (frames.length > 1 && Math.abs(frames.at(-1)) < 0.5 || frames.length >= 100) resolve(frames)
+                            else requestAnimationFrame(sample)
+                        }
+                        requestAnimationFrame(sample)
+                    })
+                }, {once:true})`)
+                const distance = await js(
+                    `(${el(remote)}).getBoundingClientRect().y - (${el(local)}).getBoundingClientRect().y`
+                )
+                const point = await move(remote)
+                const offsets = await js('window.glideFrames')
+                assert.ok(Math.abs(offsets.at(-1)) < 0.5, JSON.stringify(offsets))
+                const hasIntermediate = offsets.some((d) => Math.abs(d) > 1 && Math.abs(d) < distance - 1)
+                assert.equal(hasIntermediate, !reduced, JSON.stringify(offsets))
+                glideChecks.push({ surface, reduced, distance, offsets })
+                return point
+            }
             const captureInteractions = async (surface) => {
                 const wc = win.webContents
                 await js("document.querySelector('.pr-week').scrollIntoView({block:'center',behavior:'instant'})")
@@ -272,21 +397,24 @@ app.once('browser-window-created', (_, win) => {
                     return { x: Math.floor(r.left - 12), y: Math.floor(r.top - 44),
                         width: Math.ceil(r.width + 24), height: 460 }
                 })()`)
-                const move = async (selector) => {
-                    const point = await js(`(() => {
-                        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
-                        return {x:Math.round(r.right - 16), y:Math.round(r.y + r.height / 2)}
-                    })()`)
-                    wc.sendInputEvent({ type: 'mouseMove', ...point })
-                    await wait(`(${el(selector)}).matches(':hover')`)
-                    return point
-                }
                 const save = async (state, selector) => {
                     await pause(140)
                     const name = String(surface) + '-' + String(state) + '.png'
                     const observed = await js(`(() => {
                         const e = document.querySelector(${JSON.stringify(selector)})
+                        const pill = document.querySelector('.pr-week .activity-hover-highlight')
+                        const probe = document.createElement('span')
+                        probe.style.cssText = 'position:absolute;background:var(--surface-muted);border-radius:var(--radius-control)'
+                        e.append(probe)
+                        const fill = getComputedStyle(probe).backgroundColor
+                        const radius = getComputedStyle(probe).borderRadius
+                        probe.style.background = 'var(--surface' + ('${surface}' === 'hub' ? '-raised' : '') + ')'
+                        const host = getComputedStyle(probe).backgroundColor
+                        probe.remove()
                         return { hover:e.matches(':hover'), focus:e.matches(':focus-visible'), pressed:e.matches(':active'),
+                            pillOpacity:Number(getComputedStyle(pill).opacity), fill, radius, host,
+                            pillFill:getComputedStyle(pill).backgroundColor, pillRadius:getComputedStyle(pill).borderRadius,
+                            nodeFill:getComputedStyle(e.querySelector('.activity-row-node')).backgroundColor,
                             background:getComputedStyle(e).backgroundColor, outline:getComputedStyle(e).outlineColor,
                             theme:document.documentElement.dataset.theme,
                             pairs: Object.fromEntries(['.activity-row-title','time','.pr-week-action'].map(selector=>{
@@ -309,10 +437,17 @@ app.once('browser-window-created', (_, win) => {
                 const idle = await save('idle', local)
                 assert.ok(!idle.hover && !idle.focus && !idle.pressed)
                 await move(local)
-                await save('hover-local', local)
-                const point = await move(remote)
+                const localHover = await save('hover-local', local)
+                assert.equal(localHover.pillOpacity, 1)
+                assert.equal(localHover.pillFill, localHover.fill)
+                assert.equal(localHover.pillRadius, localHover.radius)
+                assert.equal(localHover.nodeFill, localHover.host)
+                assert.equal(localHover.background, 'rgba(0, 0, 0, 0)')
+                await capturePanel(String(surface) + '-lifecycle-hover', surface)
+                const point = await traceGlide(surface)
                 const hover = await save('hover-external', remote)
-                assert.notEqual(hover.background, idle.background)
+                assert.equal(hover.pillOpacity, 1)
+                assert.equal(hover.background, idle.background)
                 wc.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
                 await wait(`(${el(remote)}).matches(':active')`)
                 const pressed = await save('press-external', remote)
@@ -320,6 +455,9 @@ app.once('browser-window-created', (_, win) => {
                 wc.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
                 const milestone = '.pr-week [data-kind=merged] .pr-week-row'
                 await move(milestone)
+                await wait(
+                    "Number(getComputedStyle(document.querySelector('.pr-week .activity-hover-highlight')).opacity) === 0"
+                )
                 const stationary = await save('hover-static', milestone)
                 assert.equal(stationary.background, idle.background)
                 await move(heading)
@@ -330,6 +468,37 @@ app.once('browser-window-created', (_, win) => {
                 assert.notEqual(focused.outline, 'rgba(0, 0, 0, 0)')
             }
             const edgeCases = []
+            const inspectBannerCommit = async (surface, captured, file) => {
+                await wait(el('.pr-week-' + String(surface)))
+                const buttons = await js("[...document.querySelectorAll('button.pr-week-row')].map(e => e.innerText)")
+                assert.equal(buttons.length, 2)
+                for (const [index, item] of [collaborator, latest].entries()) {
+                    assert.ok(
+                        buttons[index].includes(item.title) && buttons[index].includes(item.sha.slice(0, 7)),
+                        buttons[index]
+                    )
+                }
+                assert.deepEqual(await js("[...document.querySelectorAll('.pr-week-caption')].map(e => e.innerText)"), [
+                    'Later activity'
+                ])
+                assert.match(await js(el('.pr-week-heading') + '.innerText'), /Oct 12.*18, 2026/)
+                await js(
+                    "document.querySelector('.pr-week').scrollIntoView({block:'center',behavior:'instant',container:'nearest'})"
+                )
+                await move('.pr-week-heading')
+                await capturePanel(String(surface) + '-starts-in-week-later', surface)
+                const externalBefore = requests.length
+                await click(
+                    `[...document.querySelectorAll('button.pr-week-row')].find(e => e.innerText.includes(${JSON.stringify(captured.title)}))`
+                )
+                const panel = surface === 'hub' ? '.hub-detail-dialog' : '.ws-inspector'
+                await wait(
+                    `(${el(panel)})?.innerText.includes(${JSON.stringify(file)}) && (${el(panel)}).innerText.includes('Commit message')`
+                )
+                assert.ok((await js(el(panel) + '.innerText')).includes(captured.sha.slice(0, 12)))
+                assert.equal(requests.length, externalBefore)
+                await capturePanel(String(surface) + '-native-commit', surface)
+            }
             for (const surface of ['hub', 'workspace']) {
                 await wait(el('.pr-week-' + surface))
                 if (surface === 'workspace') {
@@ -465,6 +634,9 @@ app.once('browser-window-created', (_, win) => {
                     await checkHub(mergeOnly, ['opened', 'merged'], ['Oct 16'], 'hub-merge-only')
                     assert.equal(await js(el('.hub-detail-dialog section[aria-label=Description]')), null)
                     await checkHub(opening, ['opened'], ['Oct 12'], 'hub-open-only')
+                    await capturePanel('hub-all-in-week', 'hub')
+                    await checkHub(banner, ['opened', 'commit', 'commit'], ['Oct 12', 'Oct 14'], 'hub-banner')
+                    await inspectBannerCommit('hub', latest, 'offline-banner.test.ts')
                     await checkHub(historical, ['opened', 'commit', 'commit', 'closed'], ['Oct 13'], 'hub-historical')
                     assert.deepEqual(await js("[...document.querySelectorAll('.pr-week time')].map(e=>e.innerText)"), [
                         'Dec 30, 2025',
@@ -545,11 +717,42 @@ app.once('browser-window-created', (_, win) => {
             assert.equal(await js("document.querySelectorAll('.pr-week-row').length"), 2)
             assert.equal(await js(el('.ws-details-content section[aria-label=Description]')), null)
             await shot('workspace-merge-only')
-            entry.search = new URLSearchParams({ reference: 'activity', id: pr.id }).toString()
+            await click(el('.activity-day-filter [role=combobox]'))
+            await click("[...document.querySelectorAll('[role=option]')].find(e => e.innerText.trim() === 'All days')")
+            await click(row(banner.title))
+            await inspectBannerCommit('workspace', collaborator, 'offline-banner.ts')
+            assert.equal(await js(el('.ws-inspector-footer')), null)
+            assert.equal(await js(row(collaborator.title) + ' !== undefined'), false)
+            entry.search = new URLSearchParams({ reference: 'activity', id: banner.id }).toString()
             await win.loadURL(entry.href)
             await wait(el('.hub-detail-lifecycle'))
             assert.equal(await js(el('.pr-week')), null)
+            assert.ok((await js(el('.hub-detail-lifecycle') + '.innerText')).includes(latest.title))
             await shot('reference-no-week')
+            await send('Emulation.setEmulatedMedia', {
+                features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+            })
+            entry.search = new URLSearchParams({ week }).toString()
+            await win.loadURL(entry.href)
+            await click(row(title))
+            await js(
+                "document.querySelector('.pr-week').scrollIntoView({block:'center',behavior:'instant',container:'nearest'})"
+            )
+            await move(local)
+            await wait(
+                "Number(getComputedStyle(document.querySelector('.pr-week .activity-hover-highlight')).opacity) === 1"
+            )
+            await traceGlide('hub', true)
+            const persisted = new DatabaseSync(join(profile, 'journal.sqlite'), { readOnly: true })
+            try {
+                const record = persisted
+                    .prepare('SELECT journaled, filesLoaded FROM activities WHERE id = ?')
+                    .get(collaborator.id)
+                assert.equal(record.journaled, 0)
+                assert.equal(record.filesLoaded, 1)
+            } finally {
+                persisted.close()
+            }
             writeFileSync(
                 join(output, 'journey.json'),
                 JSON.stringify(
@@ -558,6 +761,14 @@ app.once('browser-window-created', (_, win) => {
                         passed: true,
                         timezone: state.settings.timezone,
                         interactions,
+                        glideChecks,
+                        capturedCommits: [collaborator, latest].map(({ sha, title, author, date, contextOnly }) => ({
+                            sha,
+                            title,
+                            author,
+                            date,
+                            contextOnly
+                        })),
                         viewportChecks,
                         keyboardChecks,
                         edgeCases,

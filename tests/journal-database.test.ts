@@ -5,6 +5,8 @@ import { afterEach, expect, it } from 'vitest'
 import { JournalDatabase } from '../src/main/journal-database'
 import { emptyDocument, initialState } from '../src/shared/model'
 import { fromNotion, toNotion } from '../src/shared/notion-format'
+import { sampleState } from './workspace-fixture'
+import { projectActivityRange } from '../src/renderer/activity-projection'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -15,6 +17,65 @@ async function open() {
     roots.push(root)
     return { root, database: await JournalDatabase.open(join(root, 'journal.sqlite')) }
 }
+
+it('hydrates linked commits across weeks while keeping context out of feeds and backups through detail loads', async () => {
+    const { database } = await open()
+    try {
+        const since = '2026-10-05',
+            until = '2026-10-11'
+        const state = sampleState(since)
+        const repo = state.repositories[0]
+        await database.saveRepository(repo)
+        const openedAt = '2026-10-06T10:00:00Z'
+        const later = { ...state.activities[0], id: 'later', date: '2026-10-15T10:00:00Z', changeRequestId: 'request' }
+        const request = {
+            ...state.activities[8],
+            repositoryId: repo.id,
+            id: 'request',
+            changeRequestId: undefined,
+            date: later.date,
+            changeRequest: { openedAt, commitDates: [openedAt, later.date] }
+        }
+        const teammate = { ...later, id: 'context', date: openedAt, title: 'Collaborator change', contextOnly: true }
+        const unrelated = { ...teammate, id: 'other-request', changeRequestId: 'another' }
+        await database.applyAcquisitionBatch({ activities: [request, teammate, later, unrelated] })
+        const page = await database.readWorkspace({ since, until, limit: 1 })
+        expect(page.activities.map((a) => a.id).sort()).toEqual(['context', 'later', 'request'])
+        expect(page.activityPage?.next).toBeUndefined()
+        const projection = projectActivityRange(page, since, until)
+        expect(projection.items.map((a) => a.id)).toEqual(['request'])
+        expect(projection.select({ search: 'Collaborator' })).toMatchObject({
+            items: [],
+            counts: { all: 1, commit: 0 }
+        })
+        const detached = await database.readWorkspace({
+            since: '2025-01-01',
+            until: '2025-01-07',
+            activityId: request.id
+        })
+        expect(detached.activities.find((a) => a.id === teammate.id)?.contextOnly).toBe(true)
+        await database.recordActivityDetails(
+            { ...teammate, filesLoaded: true, files: [{ name: 'retry.ts', status: 'modified' }] },
+            'retained patch'
+        )
+        expect(await database.patch(teammate.id)).toBe('retained patch')
+        expect(await database.activity(teammate.id)).toMatchObject({ contextOnly: true, files: [{ name: 'retry.ts' }] })
+        expect((await database.activities()).map((a) => a.id).sort()).toEqual(['later', 'request'])
+        expect(
+            JSON.parse(await database.export())
+                .state.activities.map((a: { id: string }) => a.id)
+                .sort()
+        ).toEqual(['later', 'request'])
+        await database.applyAcquisitionBatch({ activities: [{ ...teammate, contextOnly: undefined }] })
+        await database.applyAcquisitionBatch({ activities: [teammate] })
+        expect((await database.activities()).find((a) => a.id === teammate.id)?.title).toBe(teammate.title)
+        expect(
+            projectActivityRange(await database.readWorkspace({ since, until }), since, until).select().counts.commit
+        ).toBe(1)
+    } finally {
+        await database.close()
+    }
+})
 
 it('supplies diff defaults for older journals without saved diff preferences', async () => {
     const { database } = await open()

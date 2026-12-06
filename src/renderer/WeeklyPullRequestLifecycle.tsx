@@ -7,9 +7,12 @@ import {
     GitPullRequestClosed
 } from 'lucide-react'
 import { localDate, type Activity, type State } from '../shared/model'
+import type { ReactNode } from 'react'
+import { motion } from 'motion/react'
+import { useRowHover } from './use-row-hover'
 import { activityProvider } from './activity-details'
 import { offsetDay } from './hub-model'
-import { changeRequestContext } from './pull-request'
+import { capturedRequestCommits, changeRequestContext } from './pull-request'
 import { commitDestination } from './pr-week-destination'
 import './weekly-pull-request-lifecycle.css'
 
@@ -36,22 +39,23 @@ interface Entry {
     captured?: Activity
 }
 
+function LifecycleList({ children }: { children: ReactNode }) {
+    const { root, style, handlers } = useRowHover(':is(a, button).pr-week-row', children)
+    return (
+        <div className="activity-hover" ref={root} {...handlers}>
+            <motion.span className="activity-hover-highlight" style={style} aria-hidden="true" />
+            <ol className="pr-week-list">{children}</ol>
+        </div>
+    )
+}
+
 export function WeeklyPullRequestLifecycle({ activity, state, week, onCommit, surface }: Props) {
     const context = changeRequestContext(activity, state.activities)
     const day = (date: string) => (date.length === 10 ? date : localDate(new Date(date), state.settings.timezone))
     const end = offsetDay(week, 6)
     const inWeek = (date: string) => day(date) >= week && day(date) <= end
     const entries: Entry[] = []
-    const commitsByInstant = new Map<number, Activity[]>()
-    const requestId = context.canonical.changeRequestId ?? context.canonical.id
-    for (const item of state.activities) {
-        if (item.kind !== 'commit' || item.repositoryId !== activity.repositoryId || item.changeRequestId !== requestId)
-            continue
-        const instant = Date.parse(item.date)
-        const commits = commitsByInstant.get(instant)
-        if (commits) commits.push(item)
-        else commitsByInstant.set(instant, [item])
-    }
+    const commitsByInstant = capturedRequestCommits(context.canonical, state.activities)
     for (const date of context.commitDates) {
         if (!inWeek(date) && date !== context.latestCommitAt) continue
         const commits = commitsByInstant.get(Date.parse(date))
@@ -76,9 +80,12 @@ export function WeeklyPullRequestLifecycle({ activity, state, week, onCommit, su
             className={'pr-week hub-detail-section pr-week-' + surface}
             aria-label={provider === 'gitlab' ? 'Merge request lifecycle' : 'Pull request lifecycle'}
         >
-            <h3>Lifecycle</h3>
+            <div className="pr-week-heading">
+                <h3>Lifecycle</h3>
+                {firstWeekly === 0 && <span>{period}</span>}
+            </div>
             {entries.length ? (
-                <ol className="pr-week-list">
+                <LifecycleList>
                     {entries.map(({ kind, date, captured }, index) => {
                         const link =
                             kind === 'Commit' && !captured
@@ -140,7 +147,7 @@ export function WeeklyPullRequestLifecycle({ activity, state, week, onCommit, su
                                 data-week={weekly ? true : undefined}
                                 data-week-start={index === firstWeekly ? true : undefined}
                             >
-                                {index === firstWeekly && (
+                                {firstWeekly > 0 && index === firstWeekly && (
                                     <p className="pr-week-caption">
                                         <strong>Selected week</strong>
                                         <span>{period}</span>
@@ -168,7 +175,7 @@ export function WeeklyPullRequestLifecycle({ activity, state, week, onCommit, su
                             </li>
                         )
                     })}
-                </ol>
+                </LifecycleList>
             ) : (
                 <p className="hub-detail-muted">No recorded commits or lifecycle events in this week.</p>
             )}

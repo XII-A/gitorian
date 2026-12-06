@@ -58,6 +58,7 @@ export const activitySchema = z.object({
     id: z.string(),
     repositoryId: z.string(),
     kind: z.enum(['commit', 'change-request', 'review', 'opened', 'merged']),
+    contextOnly: z.boolean().optional(),
     title: z.string(),
     date: dayOrInstant,
     author: z.string(),
@@ -343,6 +344,7 @@ export function coveredEntries(state: State, activity: Activity): Entry[] {
 export function inbox(state: State, week: string): Activity[] {
     const end = shiftWeek(week, 1)
     return state.activities.filter((activity) => {
+        if (activity.contextOnly) return false
         const repository = state.repositories.find((item) => item.id === activity.repositoryId)
         if (!repository || activity.disposition === 'dismissed' || coveredEntries(state, activity).length) return false
         if (

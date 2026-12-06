@@ -93,6 +93,7 @@
     color: var(--text-secondary);
     background: transparent;
     border-color: transparent;
+    text-decoration: none;
 }
 .danger {
     color: var(--danger);
@@ -180,6 +181,10 @@
 @media (prefers-reduced-motion: reduce) {
     .button {
         transition: none;
+    }
+    /* Motion reads the preference on mount. Honor changes while the link is still mounted. */
+    a.ghost {
+        transform: none !important;
     }
     .labelSlot {
         transition: opacity var(--duration-instant) linear;

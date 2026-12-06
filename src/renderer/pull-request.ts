@@ -15,6 +15,24 @@ export function changeRequestKey(activity: Activity) {
     ])
 }
 
+export function capturedRequestCommits(request: Activity, activities: Activity[]) {
+    const requestId = request.changeRequestId ?? request.id.replace(/:(opened|merged)$/, '')
+    const byInstant = new Map<number, Activity[]>()
+    for (const item of activities) {
+        if (
+            item.kind !== 'commit' ||
+            item.repositoryId !== request.repositoryId ||
+            (item.changeRequestId !== requestId && item.changeRequestId !== request.id)
+        )
+            continue
+        const instant = Date.parse(item.date)
+        const commits = byInstant.get(instant)
+        if (commits) commits.push(item)
+        else byInstant.set(instant, [item])
+    }
+    return byInstant
+}
+
 export function changeRequestContext(activity: Activity, activities: Activity[]) {
     const key = changeRequestKey(activity)
     const related = activities.filter((item) => isPullRequest(item) && changeRequestKey(item) === key)

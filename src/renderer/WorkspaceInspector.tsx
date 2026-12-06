@@ -74,6 +74,7 @@ export function WorkspaceInspector({
             state.activities.filter(
                 (item) =>
                     item.id !== activity.id &&
+                    !item.contextOnly &&
                     item.repositoryId === activity.repositoryId &&
                     ((activity.changeRequestId && item.changeRequestId === activity.changeRequestId) ||
                         item.branches.some(
@@ -319,7 +320,7 @@ export function WorkspaceInspector({
                     </TabsContent>
                 </div>
             </Tabs>
-            {!reference && (
+            {!reference && !activity.contextOnly && (
                 <footer className="ws-inspector-footer">
                     <span role="status">
                         {citationStatus ||

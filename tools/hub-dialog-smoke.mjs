@@ -1,5 +1,5 @@
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
-import { app, dialog } from 'electron'
+import { app, dialog, shell } from 'electron'
 import assert from 'node:assert/strict'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -28,6 +28,8 @@ const repositories = samples.map((sample, index) => {
     git('init', '-b', 'main')
     git('config', 'user.name', 'Fixture author')
     git('config', 'user.email', 'fixture@example.com')
+    if (index === 0) git('remote', 'add', 'origin', 'https://github.com/gitorian-example/weekly-j.git')
+    if (index === 2) git('remote', 'add', 'origin', 'https://gitlab.com/gitorian-example/api-service.git')
     for (let i = 0; i < sample.count; i++) git('commit', '--allow-empty', '-m', `${sample.title} (${i + 1})`)
     if (index === 0) {
         git('branch', '-m', longBranch)
@@ -49,9 +51,10 @@ app.on('browser-window-created', (_, window) => {
         started = true
         const js = (source) => window.webContents.executeJavaScript(source)
         const record = (value) => appendFileSync(join(output, 'actions.jsonl'), JSON.stringify(value) + '\n')
-        const wait = async (source) => {
+        const wait = async (source, ready = Boolean) => {
             for (let i = 0; i < 120; i++) {
-                if (await js(source)) return
+                const value = await js(source)
+                if (ready(value)) return value
                 await pause(50)
             }
             throw new Error(`Timed out: ${source}`)
@@ -171,7 +174,8 @@ app.on('browser-window-created', (_, window) => {
                 writeFileSync(join(output, name + '.png'), (await window.webContents.capturePage(rect)).toPNG())
             }
             const assertBranchLayout = async () => {
-                const layout = await js(`(() => {
+                const layout = await wait(
+                    `(() => {
                     const text = document.querySelector('.hub-detail-primary-branch')
                     const trigger = text.closest('button')
                     const panel = document.querySelector(${JSON.stringify(branchPopover)})
@@ -184,18 +188,69 @@ app.on('browser-window-created', (_, window) => {
                         inline: code.height < 2 * parseFloat(getComputedStyle(text).lineHeight) && button.right <= row.right + 1,
                         fits: !popover || (popover.left >= 0 && popover.right <= innerWidth + 1 && popover.top >= 0 && popover.bottom <= innerHeight + 1)
                     }
-                })()`)
-                assert.ok(layout.inline && layout.fits, JSON.stringify(layout))
+                })()`,
+                    (value) => value.inline && value.fits
+                )
                 record({ action: 'Measure branch disclosure', ...layout })
             }
             const cdp = window.webContents.debugger
             cdp.attach('1.3')
+            const sourceLink = "document.querySelector('a.hub-detail-source-link')"
+            /**
+             * @param {'GitHub' | 'GitLab'} provider
+             * @param {'light' | 'dark'} theme
+             * @param {boolean} stacked
+             */
+            const hoverSourceLink = async (provider, theme, stacked) => {
+                await js(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+                const layout = await js(`(() => {
+                    const link = ${sourceLink}
+                    const button = link.closest('footer').querySelector('button')
+                    const box = link.getBoundingClientRect()
+                    const action = button.getBoundingClientRect()
+                    const text = document.createRange()
+                    text.selectNodeContents(link.firstChild)
+                    const gutter = document.querySelector('.hub-detail-meta').getBoundingClientRect().left
+                    const probe = document.createElement('span')
+                    probe.style.cssText = 'position:absolute;color:var(--foreground);background:var(--surface-muted)'
+                    link.append(probe)
+                    const {color, backgroundColor} = getComputedStyle(probe)
+                    probe.remove()
+                    return {
+                        point: {x:box.x + box.width / 2, y:box.y + box.height / 2},
+                        label: link.innerText.trim(), radius: getComputedStyle(button).borderRadius, color, backgroundColor,
+                        aligned: Math.abs(text.getBoundingClientRect().left - gutter) <= 1 && box.top === action.top,
+                        stacked: box.bottom <= action.top && box.left === action.left && box.right === action.right &&
+                            Math.abs(box.left - gutter) <= 1 && box.right <= innerWidth
+                    }
+                })()`)
+                assert.equal(layout.label, 'View on ' + provider)
+                assert.ok(stacked ? layout.stacked : layout.aligned, JSON.stringify(layout))
+                await cdp.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', ...layout.point })
+                await wait(
+                    `${sourceLink}.matches(':hover') && getComputedStyle(${sourceLink}).backgroundColor === ${JSON.stringify(layout.backgroundColor)}`
+                )
+                const style = await js(`(() => {
+                    const {color, backgroundColor, borderRadius, textDecorationLine, transitionProperty} = getComputedStyle(${sourceLink})
+                    return {color, backgroundColor, borderRadius, textDecorationLine, transitionProperty}
+                })()`)
+                assert.equal(style.textDecorationLine, 'none')
+                assert.equal(style.color, layout.color)
+                assert.equal(style.borderRadius, layout.radius)
+                record({ action: 'Hover source link', provider, theme, stacked, layout, style })
+                await captureDialog('source-hover-' + (stacked ? 'narrow' : theme))
+                return { point: layout.point, ...style }
+            }
             window.setContentSize(1280, 880)
             for (const [index, refs] of [
                 [0, [longBranch, `origin/${longBranch}`]],
                 [1, ['main', ...manyBranches]],
                 [2, [singleBranch]]
             ]) {
+                const reduced = index === 2
+                await cdp.sendCommand('Emulation.setEmulatedMedia', {
+                    features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }]
+                })
                 const sample = samples[index]
                 const title = `${sample.title} (${sample.count})`
                 await js(
@@ -248,6 +303,74 @@ app.on('browser-window-created', (_, window) => {
                 await wait(
                     `document.activeElement?.matches('${branchTrigger}') && !document.querySelector(${JSON.stringify(branchPopover)})`
                 )
+                if (index === 0 || index === 2) {
+                    await js("document.querySelector('.hub-detail-dialog').focus()")
+                    if (index === 0) await hoverSourceLink('GitHub', 'light', false)
+                    else {
+                        // Just above the stacking breakpoint both labels and their icons still need to fit.
+                        window.setContentSize(390, 810)
+                        await wait('Math.abs(innerWidth - 390) <= 2')
+                        await wait(`(() => {
+                            const link = ${sourceLink}
+                            const button = link.closest('footer').querySelector('button')
+                            return [link, button].every(control => {
+                                const icon = control.querySelector('svg').getBoundingClientRect()
+                                return Math.abs(icon.width - 16) < 0.1 && icon.right <= control.getBoundingClientRect().right
+                            }) && link.getBoundingClientRect().right <= button.getBoundingClientRect().left
+                        })()`)
+                        window.setContentSize(320, 810)
+                        await wait('Math.abs(innerWidth - 320) <= 2')
+                    }
+                    const { point, color, transitionProperty } =
+                        index === 0
+                            ? await hoverSourceLink('GitHub', 'dark', false)
+                            : await hoverSourceLink('GitLab', 'dark', true)
+                    await cdp.sendCommand('Input.dispatchMouseEvent', {
+                        type: 'mousePressed',
+                        button: 'left',
+                        clickCount: 1,
+                        ...point
+                    })
+                    await wait(`${sourceLink}.matches(':active')`)
+                    const transform = `getComputedStyle(${sourceLink}).transform`
+                    if (reduced) {
+                        assert.equal(transitionProperty, 'none')
+                        await pause(200)
+                        assert.equal(await js(transform), 'none')
+                    } else {
+                        await wait(`new DOMMatrix(${transform}).a < 0.99`)
+                        await cdp.sendCommand('Emulation.setEmulatedMedia', {
+                            features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+                        })
+                        await wait(`${transform} === 'none'`)
+                    }
+                    // Cancel this press, then activate the same link from the keyboard.
+                    await cdp.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0, buttons: 1 })
+                    await cdp.sendCommand('Input.dispatchMouseEvent', {
+                        type: 'mouseReleased',
+                        x: 0,
+                        y: 0,
+                        button: 'left',
+                        clickCount: 1
+                    })
+                    await js("document.querySelector('.hub-detail-footer button').focus()")
+                    for (const type of ['keyDown', 'keyUp'])
+                        window.webContents.sendInputEvent({ type, keyCode: 'Tab', modifiers: ['shift'] })
+                    await wait(
+                        `${sourceLink}.matches(':focus-visible') && getComputedStyle(${sourceLink}).borderTopColor === ${JSON.stringify(color)}`
+                    )
+                    const opened = new Promise((resolve) => {
+                        shell.openExternal = (url) => {
+                            resolve(url)
+                            return Promise.resolve()
+                        }
+                    })
+                    for (const type of ['keyDown', 'keyUp'])
+                        window.webContents.sendInputEvent({ type, keyCode: 'Enter' })
+                    const url = await Promise.race([opened, pause(3000)])
+                    assert.equal(url, fixture.state.activities.find((activity) => activity.title === title).url)
+                    record({ action: 'Press source link, focus with Shift+Tab and open with Enter', reduced, url })
+                }
                 await js(`document.querySelector('.hub-detail-dialog [aria-label="Close dialog"]').click()`)
                 await wait(`!document.querySelector('.hub-detail-dialog')`)
             }

@@ -3,6 +3,7 @@ import { contributionPages, ContributionIncomplete } from './contribution-pages'
 import { Effect } from 'effect'
 import type { Activity, Repository } from '../shared/model'
 import { providerRemote, remoteConfiguration } from '../shared/provider-accounts'
+import { contributionEvidenceVersion } from '../shared/activity-history'
 import type { ActivityScan } from './contribution-reader'
 import { fingerprint } from './git'
 
@@ -181,9 +182,10 @@ export function makeGitLab(
                 : -1
             for (const item of work.slice(Math.max(0, resumeAt))) {
                 let mr = item.mr
-                if (
-                    !(yield* pages.select(`${mr.iid}:${createHash('sha256').update(JSON.stringify(mr)).digest('hex')}`))
-                ) {
+                const version = createHash('sha256')
+                    .update(JSON.stringify([contributionEvidenceVersion, mr]))
+                    .digest('hex')
+                if (!(yield* pages.select(`${mr.iid}:${version}`))) {
                     if (item.sweep) {
                         position++
                         yield* scan.checkpoint?.(page, false, position) ?? Effect.void
@@ -203,13 +205,12 @@ export function makeGitLab(
                     continue
                 }
                 const { commits, notes } = detail
-                const own = commits.filter((c) =>
+                const own = (c: Commit) =>
                     repository.emails.some((e) => e.toLowerCase() === c.author_email.toLowerCase())
-                )
                 const reviews = notes.filter(
                     (n) => !n.system && String(n.author.id) === userId && String(mr.author.id) !== userId
                 )
-                if (String(mr.author.id) !== userId && !own.length && !reviews.length) {
+                if (String(mr.author.id) !== userId && !commits.some(own) && !reviews.length) {
                     if (item.sweep) {
                         position++
                         yield* scan.checkpoint?.(page, false, position) ?? Effect.void
@@ -301,12 +302,13 @@ export function makeGitLab(
                         date: mr.merged_at,
                         title: `Merged ${common.title}`
                     })
-                for (const commit of own)
+                for (const commit of commits)
                     batch.push({
                         ...common,
                         id: `${repository.id}:commit:${commit.id}`,
                         kind: 'commit',
                         sha: commit.id,
+                        contextOnly: own(commit) ? undefined : true,
                         title: commit.title,
                         description: commit.message,
                         author: commit.author_email,

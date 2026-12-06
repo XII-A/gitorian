@@ -6,7 +6,7 @@ import { motionTokens } from './components/arc/motion-tokens'
 /** Shared by the hub and history so their pointer feedback stays consistent. */
 export function useRowHover(selector: string, children: ReactNode) {
     const root = useRef<HTMLDivElement>(null)
-    const active = useRef<HTMLButtonElement | null>(null)
+    const active = useRef<HTMLElement | null>(null)
     const reduced = useReducedMotion()
     const x = useMotionValue(0)
     const y = useMotionValue(0)
@@ -25,7 +25,7 @@ export function useRowHover(selector: string, children: ReactNode) {
         opacity.jump(0)
     }, [opacity])
     const position = useCallback(
-        (row: HTMLButtonElement, mode: 'instant' | 'animate' | 'sync') => {
+        (row: HTMLElement, mode: 'instant' | 'animate' | 'sync') => {
             if (!root.current) return
             const bounds = root.current.getBoundingClientRect()
             const rect = row.getBoundingClientRect()
@@ -57,8 +57,13 @@ export function useRowHover(selector: string, children: ReactNode) {
     }, [x, y, width, height, opacity, position])
     const hover = (event: PointerEvent<HTMLDivElement>) => {
         if (event.pointerType === 'touch' || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
-        const row = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(selector) : null
-        if (!row || row.disabled || row.closest('[inert]') || !event.currentTarget.contains(row)) {
+        const row = event.target instanceof Element ? event.target.closest<HTMLElement>(selector) : null
+        if (
+            !row ||
+            ('disabled' in row && Boolean(row.disabled)) ||
+            row.closest('[inert]') ||
+            !event.currentTarget.contains(row)
+        ) {
             hide()
             return
         }
