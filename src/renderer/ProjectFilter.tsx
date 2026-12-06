@@ -1,14 +1,16 @@
 import type { Repository } from '../shared/model'
-import { MorphSelect } from './components/arc/morph-select/morph-select'
+import { MorphSelect, type MorphSelectProps } from './components/arc/morph-select/morph-select'
 import './project-filter.css'
 
 export function ProjectFilter({
     repositories,
     value,
+    variant = 'ghost',
     onValueChange
 }: {
     repositories: Repository[]
     value: string
+    variant?: MorphSelectProps['variant']
     onValueChange: (value: string) => void
 }) {
     const names = new Map<string, number>()
@@ -25,7 +27,7 @@ export function ProjectFilter({
                 label="Projects"
                 hideLabel
                 className="project-chip"
-                variant="ghost"
+                variant={variant}
                 size="sm"
                 searchable
                 searchPlaceholder="Find a project…"

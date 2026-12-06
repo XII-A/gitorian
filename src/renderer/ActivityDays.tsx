@@ -9,7 +9,7 @@ import type { Activity } from '../shared/model'
 import { offsetDay } from './hub-model'
 import { formatDay } from './workspace-model'
 import { Accordion } from './components/arc/accordion/accordion'
-import { MorphSelect } from './components/arc/morph-select/morph-select'
+import { MorphSelect, type MorphSelectProps } from './components/arc/morph-select/morph-select'
 import './activity-row.css'
 
 /** Filters and disclosures belong to the current week, and survive day/project filtering. */
@@ -36,10 +36,12 @@ export function useActivityDays(week: string) {
 export function ActivityDayFilter({
     week,
     value,
+    variant = 'ghost',
     onValueChange
 }: {
     week: string
     value: string
+    variant?: MorphSelectProps['variant']
     onValueChange: (day: string) => void
 }) {
     return (
@@ -48,7 +50,7 @@ export function ActivityDayFilter({
                 portal
                 label="Activity day"
                 hideLabel
-                variant="ghost"
+                variant={variant}
                 size="sm"
                 value={value}
                 onValueChange={onValueChange}
