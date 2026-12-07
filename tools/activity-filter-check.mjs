@@ -272,8 +272,8 @@ export async function measureProjectPickerSelection() {
         const frame = { width: box.width, chipX: box.x, x: field.x, y: field.y, inputWidth: field.width }
         neighbors.forEach((control, index) => {
             const bounds = control.getBoundingClientRect()
-            frame['neighborX' + index] = bounds.x
-            frame['neighborWidth' + index] = bounds.width
+            frame[`neighborX${index}`] = bounds.x
+            frame[`neighborWidth${index}`] = bounds.width
         })
         return frame
     }
