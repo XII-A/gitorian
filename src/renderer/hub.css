@@ -196,18 +196,22 @@
     top: var(--space-3);
     z-index: 2;
     isolation: isolate;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
     margin-bottom: var(--space-5);
+}
+.hub-filter-strip .activity-filter-items {
+    min-width: 100%;
+    padding: 0;
+    gap: 0;
+}
+.hub-filter-strip:not([data-overflow]) :is(.activity-filter-scroll, .activity-filter-viewport) {
+    overflow: visible;
+    mask-image: none;
 }
 .hub-filter-group {
     position: relative;
     isolation: isolate;
     display: flex;
-    max-width: 100%;
     align-items: center;
-    flex-wrap: wrap;
     gap: var(--hub-dock-inset);
     padding: var(--hub-dock-inset);
 }
@@ -215,7 +219,7 @@
     margin-inline-start: auto;
     justify-content: flex-end;
 }
-.hub-filter-group::before,
+.hub-filter-group::after,
 .hub-filter-dock::before {
     content: '';
     position: absolute;
@@ -232,8 +236,14 @@
 .hub-filter-dock::before {
     content: none;
 }
+.hub-filter-scope .activity-day-filter [data-part='anchor'] {
+    anchor-name: --hub-day-chip;
+}
+.hub-filter-scope::after {
+    left: calc(anchor(--hub-day-chip left) - var(--hub-dock-inset));
+}
 .hub-filter-dock[data-stuck]::before,
-.hub-filter-dock[data-stuck] .hub-filter-group::before {
+.hub-filter-dock[data-stuck] .hub-filter-group::after {
     opacity: 1;
 }
 .hub-filter-dock::after {
@@ -702,22 +712,13 @@
     }
 }
 
+.hub-filter-dock:has(.hub-filter-strip[data-overflow]) .hub-filter-group::after {
+    content: none;
+}
+.hub-filter-dock:has(.hub-filter-strip[data-overflow])::before {
+    content: '';
+}
 @container (max-width: 620px) {
-    .hub-filter-dock {
-        flex-direction: column;
-        align-items: flex-start;
-        padding-block: var(--hub-dock-inset);
-    }
-    .hub-filter-group {
-        padding-block: 0;
-    }
-    .hub-filter-group::before {
-        content: none;
-    }
-    .hub-filter-dock::before {
-        content: '';
-        border-radius: var(--radius-panel);
-    }
     .hub-filters .hub-filter-chip {
         padding-inline: var(--space-2);
     }
@@ -730,7 +731,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .hub-filter-dock::after,
-    .hub-filter-group::before,
+    .hub-filter-group::after,
     .hub-filter-dock::before {
         transition: none;
     }

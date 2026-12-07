@@ -2,18 +2,23 @@
 
 import { animate, AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Check, ChevronDown, Search, X } from 'lucide-react'
-import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { Fragment, forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { InputHTMLAttributes, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, ReactElement } from 'react'
 import { motionTokens } from '../motion-tokens'
 import styles from './combobox.module.css'
 import { ScrollArea } from '../scroll-area/scroll-area'
+import { Tooltip } from '../tooltip/tooltip'
+import { optionRows, useOptionWindow } from '../use-option-window'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '../popover/popover'
 
 export interface ComboboxOption {
     value: string
     label: string
     disabled?: boolean
-    keywords?: string[]
+    keywords?: string | string[]
+    /** Consecutive options with the same group share a heading. */
+    group?: string
+    description?: string
 }
 export interface ComboboxTreeContext {
     id: string
@@ -32,6 +37,8 @@ export interface ComboboxProps extends Omit<
     /** Open a single menu with search in its header from a toolbar button. */
     trigger?: ReactElement
     value?: string
+    /** Controlled multi-select. onValueChange receives each toggled option and an empty string on clear. */
+    selectedValues?: readonly string[]
     defaultValue?: string
     onValueChange?: (value: string) => void
     /** Observe the search text for remote results in the same popup. */
@@ -74,6 +81,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         label,
         options,
         value: controlledValue,
+        selectedValues,
         defaultValue = '',
         onValueChange,
         onQueryChange,
@@ -113,8 +121,14 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         setQuery(next)
         onQueryChange?.(next)
     }
-    const selectedValue = controlledValue ?? uncontrolledValue
+    const selectedValue = selectedValues?.[0] ?? controlledValue ?? uncontrolledValue
     const selectedOption = options.find((option) => option.value === selectedValue)
+    const selectedLabel = selectedOption?.group
+        ? `${selectedOption.group} / ${selectedOption.label}`
+        : selectedOption?.label
+    const extraCount = (selectedValues?.length ?? 0) - 1
+    const selectedSet = useMemo(() => selectedValues && new Set(selectedValues), [selectedValues])
+    const isSelected = (value: string) => (selectedSet ? selectedSet.has(value) : value === selectedValue)
 
     useImperativeHandle(forwardedRef, () => inputRef.current!)
 
@@ -144,11 +158,14 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         const normalizedQuery = query.trim().toLocaleLowerCase()
         if (!normalizedQuery) return options
         return options.filter((option) =>
-            [option.label, ...(option.keywords ?? [])].some((term) =>
-                term.toLocaleLowerCase().includes(normalizedQuery)
-            )
+            [option.label, option.group ?? '']
+                .concat(option.keywords ?? [])
+                .some((term) => term.toLocaleLowerCase().includes(normalizedQuery))
         )
     }, [options, query])
+
+    const flatMultiSelect = selectedValues && open && !renderTree && !filteredOptions.some((option) => option.group)
+    const windowRows = useOptionWindow(optionsViewport, flatMultiSelect ? filteredOptions.length : 0, activeIndex)
 
     const enabledIndices = filteredOptions.reduce<number[]>((indices, option, index) => {
         if (!option.disabled) indices.push(index)
@@ -171,6 +188,11 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
 
     const choose = (option: ComboboxOption) => {
         if (option.disabled) return
+        if (selectedValues) {
+            onValueChange?.(option.value)
+            inputRef.current?.select()
+            return
+        }
         setUncontrolledValue(option.value)
         onValueChange?.(option.value)
         if (!trigger) updateQuery('')
@@ -254,7 +276,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         }
     }
 
-    const inputValue = trigger || open ? query : (selectedOption?.label ?? '')
+    const inputValue = trigger || open ? query : (selectedLabel ?? '')
     const activeOption = activeIndex >= 0 ? filteredOptions[activeIndex] : undefined
     const instantMenu = !!trigger || keyboardMenu || !!reduceMotion
 
@@ -281,9 +303,12 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                 role="combobox"
                 value={inputValue}
                 // While searching, the chosen label stays in place as muted placeholder copy instead of vanishing.
-                placeholder={trigger ? placeholder : (selectedOption?.label ?? placeholder)}
+                placeholder={trigger || (selectedValues && open) ? placeholder : (selectedLabel ?? placeholder)}
                 disabled={disabled}
-                aria-describedby={hintId}
+                aria-describedby={
+                    [hintId, !open && extraCount > 0 ? `${controlId}-count` : null].filter(Boolean).join(' ') ||
+                    undefined
+                }
                 aria-expanded={open}
                 aria-controls={open ? listboxId : undefined}
                 aria-autocomplete="list"
@@ -298,49 +323,61 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                 onChange={(event) => {
                     updateQuery(event.target.value)
                     setOpen(true)
-                    setActiveIndex(-1)
+                    setActiveIndex(selectedValues ? 0 : -1)
                 }}
                 onKeyDown={handleKeyDown}
             />
-            <AnimatePresence initial={false}>
-                {!trigger && selectedOption && !disabled && !renderTree && (
-                    <motion.button
-                        type="button"
-                        className={styles.clear}
-                        aria-label="Clear selection"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={clear}
-                        initial={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.95)' }}
-                        animate={{
-                            opacity: 1,
-                            transform: 'scale(1)',
-                            transition: reduceMotion
-                                ? { duration: motionTokens.duration.instant }
-                                : {
-                                      ...motionTokens.spring.snappy,
-                                      opacity: { duration: motionTokens.duration.fast }
-                                  }
-                        }}
-                        exit={{
-                            opacity: 0,
-                            ...(reduceMotion ? {} : { transform: 'scale(0.95)' }),
-                            transition: {
-                                duration: motionTokens.duration.instant,
-                                ease: [...motionTokens.ease.standard]
-                            }
-                        }}
-                        whileTap={{
-                            transform: reduceMotion ? 'scale(1)' : 'scale(0.97)',
-                            transition: {
-                                duration: motionTokens.duration.instant,
-                                ease: [...motionTokens.ease.standard]
-                            }
-                        }}
-                    >
-                        <X size={16} strokeWidth={1.75} aria-hidden="true" />
-                    </motion.button>
-                )}
-            </AnimatePresence>
+            {!open && extraCount > 0 && (
+                <span className={styles.extraCount} id={`${controlId}-count`}>
+                    <span aria-hidden="true">+{extraCount.toLocaleString()}</span>
+                    <span className={styles.srOnly}>{extraCount.toLocaleString()} more selected</span>
+                </span>
+            )}
+            <span className={selectedValues ? styles.clearSlot : styles.clearContents}>
+                <AnimatePresence initial={false}>
+                    {!trigger &&
+                        selectedOption &&
+                        (!selectedValues || selectedValue !== '') &&
+                        !disabled &&
+                        !renderTree && (
+                            <motion.button
+                                type="button"
+                                className={styles.clear}
+                                aria-label="Clear selection"
+                                onMouseDown={(event) => event.preventDefault()}
+                                onClick={clear}
+                                initial={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.95)' }}
+                                animate={{
+                                    opacity: 1,
+                                    transform: 'scale(1)',
+                                    transition: reduceMotion
+                                        ? { duration: motionTokens.duration.instant }
+                                        : {
+                                              ...motionTokens.spring.snappy,
+                                              opacity: { duration: motionTokens.duration.fast }
+                                          }
+                                }}
+                                exit={{
+                                    opacity: 0,
+                                    ...(reduceMotion ? {} : { transform: 'scale(0.95)' }),
+                                    transition: {
+                                        duration: motionTokens.duration.instant,
+                                        ease: [...motionTokens.ease.standard]
+                                    }
+                                }}
+                                whileTap={{
+                                    transform: reduceMotion ? 'scale(1)' : 'scale(0.97)',
+                                    transition: {
+                                        duration: motionTokens.duration.instant,
+                                        ease: [...motionTokens.ease.standard]
+                                    }
+                                }}
+                            >
+                                <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                            </motion.button>
+                        )}
+                </AnimatePresence>
+            </span>
             {!trigger && <ChevronDown className={styles.chevron} size={16} strokeWidth={1.75} aria-hidden="true" />}
         </div>
     )
@@ -473,48 +510,108 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                                             <div
                                                 id={listboxId}
                                                 className={styles.listbox}
+                                                style={windowRows && { height: windowRows.getTotalSize() }}
                                                 role="listbox"
+                                                aria-multiselectable={selectedValues ? true : undefined}
                                                 aria-label={`${label} options`}
                                             >
                                                 {filteredOptions.length ? (
-                                                    filteredOptions.map((option, index) => (
-                                                        <div
-                                                            key={option.value}
-                                                            ref={(element) => {
-                                                                optionRefs.current[option.value] = element
-                                                            }}
-                                                            id={`${controlId}-option-${option.value}`}
-                                                            className={styles.option}
-                                                            data-active={index === activeIndex ? 'true' : undefined}
-                                                            data-disabled={option.disabled ? 'true' : undefined}
-                                                            role="option"
-                                                            title={option.label}
-                                                            tabIndex={-1}
-                                                            aria-selected={option.value === selectedValue}
-                                                            aria-disabled={option.disabled || undefined}
-                                                            onMouseDown={(event) => event.preventDefault()}
-                                                            onMouseEnter={() =>
-                                                                !option.disabled && setActiveIndex(index)
-                                                            }
-                                                            onClick={() => choose(option)}
-                                                            onKeyDown={(event) => {
-                                                                if (event.key === 'Enter' || event.key === ' ') {
-                                                                    event.preventDefault()
-                                                                    choose(option)
-                                                                }
-                                                            }}
-                                                        >
-                                                            <span>{option.label}</span>
-                                                            {option.value === selectedValue && (
-                                                                <Check
-                                                                    className={styles.check}
-                                                                    size={16}
-                                                                    strokeWidth={1.75}
-                                                                    aria-hidden="true"
-                                                                />
-                                                            )}
-                                                        </div>
-                                                    ))
+                                                    optionRows(filteredOptions, windowRows).map(
+                                                        ({ option, index, row }) => {
+                                                            const element = (
+                                                                <div
+                                                                    ref={(element) => {
+                                                                        if (element && row)
+                                                                            windowRows?.measureElement(element)
+                                                                        optionRefs.current[option.value] = element
+                                                                    }}
+                                                                    id={`${controlId}-option-${option.value}`}
+                                                                    className={styles.option}
+                                                                    data-active={
+                                                                        index === activeIndex ? 'true' : undefined
+                                                                    }
+                                                                    data-disabled={option.disabled ? 'true' : undefined}
+                                                                    role="option"
+                                                                    aria-posinset={row && index + 1}
+                                                                    aria-setsize={row && filteredOptions.length}
+                                                                    data-index={row?.index}
+                                                                    style={
+                                                                        row && {
+                                                                            position: 'absolute',
+                                                                            insetInline: 0,
+                                                                            top: row.start
+                                                                        }
+                                                                    }
+                                                                    aria-label={
+                                                                        option.group
+                                                                            ? `${option.group} / ${option.label}`
+                                                                            : undefined
+                                                                    }
+                                                                    title={
+                                                                        option.description ??
+                                                                        (option.group
+                                                                            ? `${option.group} / ${option.label}`
+                                                                            : option.label)
+                                                                    }
+                                                                    tabIndex={-1}
+                                                                    aria-selected={isSelected(option.value)}
+                                                                    aria-disabled={option.disabled || undefined}
+                                                                    onMouseDown={(event) => event.preventDefault()}
+                                                                    onPointerMove={() => {
+                                                                        if (option.description) setKeyboardMenu(false)
+                                                                        if (!option.disabled) setActiveIndex(index)
+                                                                    }}
+                                                                    onClick={() => choose(option)}
+                                                                    onKeyDown={(event) => {
+                                                                        if (
+                                                                            event.key === 'Enter' ||
+                                                                            event.key === ' '
+                                                                        ) {
+                                                                            event.preventDefault()
+                                                                            choose(option)
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    <span>{option.label}</span>
+                                                                    {isSelected(option.value) && (
+                                                                        <Check
+                                                                            className={styles.check}
+                                                                            size={16}
+                                                                            strokeWidth={1.75}
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                    )}
+                                                                </div>
+                                                            )
+                                                            return (
+                                                                <Fragment key={option.value}>
+                                                                    {option.group &&
+                                                                        option.group !==
+                                                                            filteredOptions[index - 1]?.group && (
+                                                                            <div
+                                                                                className={styles.groupLabel}
+                                                                                aria-hidden="true"
+                                                                            >
+                                                                                {option.group}
+                                                                            </div>
+                                                                        )}
+                                                                    {option.description ? (
+                                                                        <Tooltip
+                                                                            side="top"
+                                                                            activeDescendant={
+                                                                                keyboardMenu && index === activeIndex
+                                                                            }
+                                                                            content={<span>{option.description}</span>}
+                                                                        >
+                                                                            {element}
+                                                                        </Tooltip>
+                                                                    ) : (
+                                                                        element
+                                                                    )}
+                                                                </Fragment>
+                                                            )
+                                                        }
+                                                    )
                                                 ) : (
                                                     <motion.div
                                                         className={styles.empty}

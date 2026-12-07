@@ -43,10 +43,14 @@ export function rangeActivities(state: ActivityRangeState, start: string, end: s
 }
 
 export type ActivityDayGroup = [string, Activity[]]
+export interface ProjectBranch {
+    repositoryId: string
+    name: string
+}
 export interface ActivityFilters {
-    project?: string
+    projects?: string[]
     day?: string
-    branch?: string
+    branch?: ProjectBranch
     kind?: string
     authors?: string[]
     search?: string
@@ -55,6 +59,7 @@ export interface ActivityFilters {
 /** One immutable range projection per activity/repository/timezone change, reused as filters change. */
 export function projectActivityRange(state: ActivityRangeState, start: string, end: string) {
     const items = rangeActivities(state, start, end)
+    const commits = items.reduce((count, item) => count + Number(item.kind === 'commit'), 0)
     const dates = new Map<string, string>()
     const dayOf = (item: Activity) => {
         let day = dates.get(item.date)
@@ -67,22 +72,17 @@ export function projectActivityRange(state: ActivityRangeState, start: string, e
     let previousItems: Activity[] | undefined
     return {
         items,
-        select({
-            project = 'all',
-            day = 'all',
-            branch = 'all',
-            kind = 'all',
-            authors = [],
-            search = ''
-        }: ActivityFilters = {}) {
-            const inScope = (item: Activity) =>
-                (project === 'all' || item.repositoryId === project) && (day === 'all' || dayOf(item) === day)
+        weekCounts: { all: items.length, commit: commits, 'change-request': items.length - commits },
+        select({ projects = [], day = 'all', branch, kind = 'all', authors = [], search = '' }: ActivityFilters = {}) {
+            const projectIds = new Set(projects)
+            const matchesProject = (item: Activity) => !projectIds.size || projectIds.has(item.repositoryId)
             // Chips describe the project/day scope, independently of branch, author, search and selected kind.
             const counts = { all: 0, commit: 0, 'change-request': 0 }
             for (const item of items) {
-                if (!inScope(item)) continue
+                if (!matchesProject(item) || (day !== 'all' && dayOf(item) !== day)) continue
+                const type = item.kind === 'commit' ? 'commit' : 'change-request'
                 counts.all++
-                counts[item.kind === 'commit' ? 'commit' : 'change-request']++
+                counts[type]++
             }
             const source = kind === 'previous' ? (previousItems ??= rangeActivities(state, start, end, true)) : items
             const authorTerms = authors.map((author) => author.toLowerCase())
@@ -92,8 +92,8 @@ export function projectActivityRange(state: ActivityRangeState, start: string, e
             let matchingCount = 0
             for (const item of source) {
                 if (
-                    (project !== 'all' && item.repositoryId !== project) ||
-                    (branch !== 'all' && !item.branches.includes(branch)) ||
+                    !matchesProject(item) ||
+                    (branch && (item.repositoryId !== branch.repositoryId || !item.branches.includes(branch.name))) ||
                     (authorTerms.length && !authorTerms.some((author) => item.author.toLowerCase().includes(author))) ||
                     (kind === 'previous'
                         ? !item.previousSource
@@ -110,7 +110,12 @@ export function projectActivityRange(state: ActivityRangeState, start: string, e
                 group.push(item)
                 groups.set(itemDay, group)
             }
-            return { items: selected, matchingCount, counts, groups: [...groups] satisfies ActivityDayGroup[] }
+            return {
+                items: selected,
+                matchingCount,
+                counts,
+                groups: [...groups] satisfies ActivityDayGroup[]
+            }
         }
     }
 }

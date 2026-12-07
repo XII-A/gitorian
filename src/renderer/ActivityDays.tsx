@@ -56,6 +56,8 @@ export function ActivityDayFilter({
                 onValueChange={onValueChange}
                 searchable={false}
                 animateTriggerWidth={false}
+                reserveOptionWidth
+                align="end"
                 panelWidth={240}
                 title={
                     value === 'all' ? 'All days' : formatDay(value, { weekday: 'long', month: 'short', day: 'numeric' })
@@ -66,6 +68,7 @@ export function ActivityDayFilter({
                         const day = offsetDay(week, index)
                         return {
                             value: day,
+                            shortLabel: formatDay(day, { weekday: 'short', month: 'short', day: 'numeric' }),
                             label: formatDay(day, { weekday: 'long', month: 'short', day: 'numeric' })
                         }
                     })

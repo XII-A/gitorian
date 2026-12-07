@@ -162,6 +162,22 @@
     left: auto;
 }
 
+/* One grid cell reserves the widest label; only the live button paints or handles input. */
+.optionSizer,
+.optionSizer + .anchor,
+.optionSizer > span {
+    grid-area: 1 / 1;
+}
+.label ~ .optionSizer,
+.label ~ .optionSizer + .anchor {
+    grid-row: 2;
+}
+.optionSizer {
+    display: grid;
+    visibility: hidden;
+    pointer-events: none;
+}
+
 .slot {
     position: relative;
     display: block;
@@ -181,11 +197,19 @@
     gap: var(--space-2);
     min-width: 0;
 }
+.layer:has(> .extraCount) {
+    gap: var(--space-1);
+}
 .valueText {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.extraCount {
+    flex: none;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
 }
 .placeholder {
     color: var(--text-muted);
@@ -326,6 +350,7 @@
 .options {
     position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
 }
 .highlight {
@@ -340,6 +365,7 @@
 
 .group {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
 }
 .group + .group {

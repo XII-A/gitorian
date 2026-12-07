@@ -6,3 +6,8 @@
 .project-chip {
     max-width: 100%;
 }
+@media (max-width: 767px) {
+    .project-chip {
+        --control-height-sm: 44px;
+    }
+}

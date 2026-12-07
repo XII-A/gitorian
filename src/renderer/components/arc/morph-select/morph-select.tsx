@@ -14,10 +14,15 @@ import { Check, ChevronDown, Search, X } from 'lucide-react'
 import { motionTokens } from '../motion-tokens'
 import styles from './morph-select.module.css'
 import { ScrollArea } from '../scroll-area/scroll-area'
+import { Tooltip } from '../tooltip/tooltip'
+import { optionRows, useOptionWindow } from '../use-option-window'
 
 export interface MorphSelectOption {
     value: string
     label: string
+    /** Compact text for the trigger. The list and type-ahead use the full label. */
+    shortLabel?: string
+    description?: string
     /** A 20px mark shown before the label, in the list and in the trigger. An avatar or a plain icon. */
     icon?: ReactNode
     /** Short trailing detail such as an offset or a count. Rendered with tabular numerals. */
@@ -57,6 +62,8 @@ export interface MorphSelectProps {
     hideLabel?: boolean
     items: MorphSelectItem[]
     value?: string | null
+    /** Controlled multi-select. Each pick calls onValueChange with the toggled option and keeps search open. */
+    selectedValues?: readonly string[]
     defaultValue?: string | null
     onValueChange?: (value: string, option: MorphSelectOption) => void
     placeholder?: string
@@ -82,6 +89,10 @@ export interface MorphSelectProps {
     title?: string
     /** Bounds long resting labels to the toolbar space, independent of the open panel width. */
     maxTriggerWidth?: number
+    /** Measure this label in the trigger's own font and padding to keep the same footprint across selections. */
+    triggerSizingLabel?: string
+    /** Reserve toolbar space for the widest option while the button hugs its current label. */
+    reserveOptionWidth?: boolean
     /** Keep toolbar layout stable while the floating picker still morphs. */
     animateTriggerWidth?: boolean
     /** Let the morph escape a clipped toolbar while keeping its closed trigger in the normal tab order. */
@@ -188,6 +199,7 @@ export function MorphSelect({
     hideLabel = false,
     items,
     value,
+    selectedValues,
     defaultValue = null,
     onValueChange,
     placeholder = 'Select',
@@ -204,6 +216,8 @@ export function MorphSelect({
     renderTree,
     title,
     maxTriggerWidth,
+    triggerSizingLabel,
+    reserveOptionWidth = false,
     animateTriggerWidth = true,
     portal = false
 }: MorphSelectProps) {
@@ -232,7 +246,7 @@ export function MorphSelect({
     const canSearch = searchable === 'auto' ? all.length > 8 : searchable
 
     const [inner, setInner] = useState<string | null>(defaultValue)
-    const selected = value !== undefined ? value : inner
+    const selected = selectedValues ? (selectedValues[0] ?? null) : value !== undefined ? value : inner
     const selectedOption = selected === null ? undefined : all.find((option) => option.value === selected)
 
     const [open, setOpen] = useState(false)
@@ -241,6 +255,7 @@ export function MorphSelect({
     const [position, setPosition] = useState({ left: 0, top: 0, width: 0, viewportHeight: 0, align })
     const [query, setQuery] = useState('')
     const [active, setActive] = useState<string | null>(null)
+    const [keyboardHighlight, setKeyboardHighlight] = useState(false)
     const [change, setChange] = useState<Change>({ key: 0, value: null, dir: 1, fly: null })
 
     const needle = query.trim().toLowerCase()
@@ -263,6 +278,16 @@ export function MorphSelect({
     const current =
         active !== null && enabled.some((option) => option.value === active) ? active : (enabled[0]?.value ?? null)
     const resultCount = visibleSections.reduce((sum, section) => sum + section.options.length, 0)
+    const showRows = !selectedValues || open || floating
+    const flatOptions = visibleSections.length === 1 && !visibleSections[0].label ? visibleSections[0].options : []
+    const windowRows = useOptionWindow(
+        scrollRef,
+        selectedValues && showRows ? flatOptions.length : 0,
+        current === null ? -1 : flatOptions.findIndex((option) => option.value === current),
+        2,
+        maxListHeight
+    )
+    const selectedSet = useMemo(() => selectedValues && new Set(selectedValues), [selectedValues])
 
     /* The shape: one surface whose width, height, and corners spring between the trigger and the open list. */
     const anchorW = useMotionValue<number | string>('auto')
@@ -510,11 +535,17 @@ export function MorphSelect({
 
     const commit = (option: MorphSelectOption | undefined, source?: HTMLElement | null) => {
         if (!option || option.disabled) return
+        if (selectedValues) {
+            onValueChange?.(option.value, option)
+            setActive(option.value)
+            inputRef.current?.select()
+            return
+        }
         if (option.value !== selected) {
             let fly: Change['fly'] = null
             const slot = slotRef.current
             const part = source?.querySelector<HTMLElement>("[data-part='value']")
-            if (!reduced && part && slot) {
+            if (!reduced && !option.shortLabel && part && slot) {
                 const from = part.getBoundingClientRect(),
                     to = slot.getBoundingClientRect()
                 fly = { x: from.left - to.left, y: from.top + from.height / 2 - (to.top + to.height / 2) }
@@ -556,6 +587,7 @@ export function MorphSelect({
     }
 
     const onKey = (event: ReactKeyboardEvent<HTMLElement>, fromInput: boolean) => {
+        setKeyboardHighlight(true)
         const { key } = event
         if (key === ' ' && !fromInput) suppressClick.current = true
         const printable = key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey
@@ -737,7 +769,10 @@ export function MorphSelect({
                         {option.icon}
                     </span>
                 )}
-                <span className={styles.valueText}>{option.label}</span>
+                <span className={styles.valueText}>{option.shortLabel ?? option.label}</span>
+                {selectedValues && selectedValues.length > 1 && (
+                    <span className={styles.extraCount}>+{(selectedValues.length - 1).toLocaleString()}</span>
+                )}
             </>
         ) : (
             <span className={styles.placeholder}>{placeholder}</span>
@@ -766,6 +801,7 @@ export function MorphSelect({
                     title={title}
                     role="combobox"
                     aria-labelledby={labelId}
+                    aria-describedby={selectedValues && title ? `${uid}-selection` : undefined}
                     aria-haspopup={renderTree ? 'tree' : 'listbox'}
                     aria-expanded={open}
                     aria-controls={listId}
@@ -942,89 +978,122 @@ export function MorphSelect({
                             close: () => close(true)
                         })
                     ) : (
-                        <div id={listId} className={styles.options} role="listbox" aria-labelledby={labelId}>
+                        <div
+                            id={listId}
+                            className={styles.options}
+                            role="listbox"
+                            aria-multiselectable={selectedValues ? true : undefined}
+                            aria-labelledby={labelId}
+                        >
                             <motion.span
                                 className={styles.highlight}
                                 style={{ y: hy, height: hh, opacity: ho }}
                                 aria-hidden="true"
                             />
-                            {visibleSections.map((section) => {
-                                const rows = section.options.map((option) => {
-                                    const index = indexOf.get(option.value) ?? 0
-                                    const isSelected = option.value === selected,
-                                        isActive = option.value === current
-                                    return (
-                                        <div
-                                            key={option.value}
-                                            id={optionId(index)}
-                                            role="option"
-                                            aria-selected={isSelected}
-                                            aria-disabled={option.disabled || undefined}
-                                            tabIndex={-1}
-                                            onKeyDown={(event) => {
-                                                if (event.key === 'Enter' || event.key === ' ') {
-                                                    event.preventDefault()
-                                                    commit(option, event.currentTarget)
-                                                }
-                                            }}
-                                            className={styles.option}
-                                            data-active={isActive || undefined}
-                                            ref={(node) => {
-                                                if (node) optionRefs.current.set(option.value, node)
-                                                else optionRefs.current.delete(option.value)
-                                            }}
-                                            onPointerMove={(event) => {
-                                                if (
-                                                    event.pointerType === 'mouse' &&
-                                                    !option.disabled &&
-                                                    option.value !== current
-                                                )
-                                                    setActive(option.value)
-                                            }}
-                                            onPointerDown={(event) => event.preventDefault()}
-                                            onClick={(event) => commit(option, event.currentTarget)}
-                                        >
-                                            <span className={styles.optionValue} data-part="value">
-                                                {option.icon && (
-                                                    <span className={styles.icon} aria-hidden="true">
-                                                        {option.icon}
-                                                    </span>
-                                                )}
-                                                <span className={styles.valueText}>{option.label}</span>
-                                            </span>
-                                            {option.meta && <span className={styles.meta}>{option.meta}</span>}
-                                            <span
-                                                className={styles.check}
-                                                data-on={isSelected || undefined}
-                                                aria-hidden="true"
+                            {showRows &&
+                                visibleSections.map((section) => {
+                                    const rows = optionRows(section.options, windowRows).map(({ option, row }) => {
+                                        const index = indexOf.get(option.value) ?? 0
+                                        const isSelected = selectedSet
+                                                ? selectedSet.has(option.value)
+                                                : option.value === selected,
+                                            isActive = option.value === current
+                                        const element = (
+                                            <div
+                                                key={option.value}
+                                                id={optionId(index)}
+                                                role="option"
+                                                aria-posinset={row && row.index + 1}
+                                                aria-setsize={row && section.options.length}
+                                                data-index={row?.index}
+                                                style={row && { position: 'absolute', insetInline: 0, top: row.start }}
+                                                title={option.description ?? option.label}
+                                                aria-selected={isSelected}
+                                                aria-disabled={option.disabled || undefined}
+                                                tabIndex={-1}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === 'Enter' || event.key === ' ') {
+                                                        event.preventDefault()
+                                                        commit(option, event.currentTarget)
+                                                    }
+                                                }}
+                                                className={styles.option}
+                                                data-active={isActive || undefined}
+                                                ref={(node) => {
+                                                    if (node && row) windowRows?.measureElement(node)
+                                                    if (node) optionRefs.current.set(option.value, node)
+                                                    else optionRefs.current.delete(option.value)
+                                                }}
+                                                onPointerMove={(event) => {
+                                                    setKeyboardHighlight(false)
+                                                    if (
+                                                        event.pointerType === 'mouse' &&
+                                                        !option.disabled &&
+                                                        option.value !== current
+                                                    )
+                                                        setActive(option.value)
+                                                }}
+                                                onPointerDown={(event) => event.preventDefault()}
+                                                onClick={(event) => commit(option, event.currentTarget)}
                                             >
-                                                <Check size={16} strokeWidth={1.75} />
-                                            </span>
+                                                <span className={styles.optionValue} data-part="value">
+                                                    {option.icon && (
+                                                        <span className={styles.icon} aria-hidden="true">
+                                                            {option.icon}
+                                                        </span>
+                                                    )}
+                                                    <span className={styles.valueText}>{option.label}</span>
+                                                </span>
+                                                {option.meta && <span className={styles.meta}>{option.meta}</span>}
+                                                <span
+                                                    className={styles.check}
+                                                    data-on={isSelected || undefined}
+                                                    aria-hidden="true"
+                                                >
+                                                    <Check size={16} strokeWidth={1.75} />
+                                                </span>
+                                            </div>
+                                        )
+                                        return option.description ? (
+                                            <Tooltip
+                                                key={option.value}
+                                                side="top"
+                                                activeDescendant={open && keyboardHighlight && isActive}
+                                                content={<span>{option.description}</span>}
+                                            >
+                                                {element}
+                                            </Tooltip>
+                                        ) : (
+                                            element
+                                        )
+                                    })
+                                    return section.label ? (
+                                        <div
+                                            key={section.key}
+                                            role="group"
+                                            aria-labelledby={`${uid}-${section.key}`}
+                                            className={styles.group}
+                                        >
+                                            <div
+                                                id={`${uid}-${section.key}`}
+                                                className={styles.groupLabel}
+                                                role="presentation"
+                                            >
+                                                {section.label}
+                                            </div>
+                                            {rows}
+                                        </div>
+                                    ) : (
+                                        <div
+                                            key={section.key}
+                                            role="presentation"
+                                            className={styles.group}
+                                            style={windowRows && { height: windowRows.getTotalSize() }}
+                                        >
+                                            {rows}
                                         </div>
                                     )
-                                })
-                                return section.label ? (
-                                    <div
-                                        key={section.key}
-                                        role="group"
-                                        aria-labelledby={`${uid}-${section.key}`}
-                                        className={styles.group}
-                                    >
-                                        <div
-                                            id={`${uid}-${section.key}`}
-                                            className={styles.groupLabel}
-                                            role="presentation"
-                                        >
-                                            {section.label}
-                                        </div>
-                                        {rows}
-                                    </div>
-                                ) : (
-                                    <div key={section.key} role="presentation" className={styles.group}>
-                                        {rows}
-                                    </div>
-                                )
-                            })}
+                                })}
                             {resultCount === 0 && <p className={styles.empty}>No matches for “{query.trim()}”</p>}
                         </div>
                     )}
@@ -1048,11 +1117,29 @@ export function MorphSelect({
             <span id={labelId} className={hideLabel ? styles.srOnly : styles.label}>
                 {label}
             </span>
+            {selectedValues && title && (
+                <span id={`${uid}-selection`} className={styles.srOnly}>
+                    {title}
+                </span>
+            )}
 
-            <motion.div ref={anchorRef} className={styles.anchor} style={{ width: anchorW }} tabIndex={-1}>
-                {/* Sizes the closed trigger. It holds the chosen label with the trigger's own padding, so the width spring has a target before anything moves. */}
+            {reserveOptionWidth && (
+                <span className={`${styles.trigger} ${styles.optionSizer}`} aria-hidden="true">
+                    {all.map((option) => (
+                        <span key={option.value}>{option.shortLabel ?? option.label}</span>
+                    ))}
+                </span>
+            )}
+            <motion.div
+                ref={anchorRef}
+                className={styles.anchor}
+                data-part="anchor"
+                style={{ width: anchorW }}
+                tabIndex={-1}
+            >
+                {/* Use the same typography and padding for the hidden measurement and the visible trigger. */}
                 <span ref={measureRef} className={`${styles.trigger} ${styles.measure}`} aria-hidden="true">
-                    {renderValue(selectedOption)}
+                    {triggerSizingLabel ?? renderValue(selectedOption)}
                 </span>
 
                 {floating
@@ -1089,7 +1176,10 @@ export function MorphSelect({
                     : surface}
             </motion.div>
 
-            {name && <input type="hidden" name={name} value={selected ?? ''} />}
+            {name &&
+                (selectedValues ?? [selected ?? '']).map((entry) => (
+                    <input key={entry} type="hidden" name={name} value={entry} />
+                ))}
             <span className={styles.srOnly} role="status" aria-live="polite">
                 {announcement}
             </span>

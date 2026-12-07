@@ -1,4 +1,5 @@
 import type { Activity, State } from '../shared/model'
+import { projectOptions } from './project-options'
 
 export interface RepositoryMarkerStyle {
     color: string
@@ -17,26 +18,11 @@ export function repositoryMarkerStyle(index: number): RepositoryMarkerStyle {
 }
 export function summarizeRepositoryActivity(repositories: State['repositories'], items: Activity[]) {
     const counts = new Map<string, number>()
-    const names = new Map<string, number>()
     for (const item of items) counts.set(item.repositoryId, (counts.get(item.repositoryId) ?? 0) + 1)
-    for (const repo of repositories) names.set(repo.name, (names.get(repo.name) ?? 0) + 1)
     const total = [...counts.values()].reduce((sum, count) => sum + count, 0)
-    const ranked = repositories
-        .filter((repo) => counts.has(repo.id))
-        .map((repo) => {
-            const path = repo.path.replaceAll('\\', '/')
-            const context = path || repo.remote || repo.id
-            return {
-                key: repo.id,
-                name: repo.name || 'Unnamed repository',
-                label:
-                    names.get(repo.name)! > 1
-                        ? `${repo.name || 'Unnamed repository'} (${context})`
-                        : repo.name || 'Unnamed repository',
-                path: context,
-                value: counts.get(repo.id)!
-            }
-        })
+    const ranked = projectOptions(repositories)
+        .filter((repo) => counts.has(repo.value))
+        .map(({ value: key, name, label, path }) => ({ key, name, label, path, value: counts.get(key)! }))
         .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
     const leading = ranked.slice(0, 6)
     const leadingKeys = new Set(leading.map((repo) => repo.key))

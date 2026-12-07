@@ -35,9 +35,10 @@ import type { Activity, Command, Reply, State } from '../shared/model'
 import { Button } from './components/arc/button/button'
 import { AnimatedCounter } from './components/arc/animated-counter/animated-counter'
 import { DateRangePicker } from './components/arc/date-range-picker/date-range-picker'
-import { ProjectFilter } from './ProjectFilter'
+import { ProjectFilter, useProjectFilter } from './ProjectFilter'
 import { WeeklyLineMetric } from './ChangeStatistics'
 import { ActivityChart } from './ActivityChart'
+import { ActivityFilterStrip } from './ActivityFilterStrip'
 import { ActivityRow } from './ActivityRow'
 import { ActivityHover } from './ActivityHover'
 import { ActivityDayFilter, ActivityDayRows, useActivityDays } from './ActivityDays'
@@ -102,7 +103,7 @@ function HubFilterDock({ children }: { children: ReactNode }) {
             { root: viewport, rootMargin: `-${inset}px 0px 0px 0px`, threshold: [0, 1] }
         )
         observer.observe(marker)
-        // Day headings pin immediately below this header, including when its controls wrap.
+        // Day headings pin immediately below the filter row.
         const timeline = surface.closest<HTMLElement>('.hub-timeline')
         const resize = new ResizeObserver(() => {
             timeline?.style.setProperty('--hub-filter-height', `${surface.offsetHeight}px`)
@@ -118,7 +119,7 @@ function HubFilterDock({ children }: { children: ReactNode }) {
         <>
             <div ref={sentinel} className="hub-filter-sentinel" aria-hidden="true" />
             <header ref={dock} className="hub-filter-dock hub-filters" data-stuck={stuck || undefined}>
-                {children}
+                <ActivityFilterStrip className="hub-filter-strip">{children}</ActivityFilterStrip>
             </header>
         </>
     )
@@ -217,7 +218,8 @@ export function WeeklyHub({
     const openEntry = () => (entry.readerId ? history.current?.openEntry(entry.readerId) : onWrite(start))
     const end = offsetDay(start, 6)
     const dayFilter = useActivityDays(start)
-    const [project, setProject] = useState('all')
+    const projectFilter = useProjectFilter(state.repositories)
+    const projects = projectFilter.ids
     const [tab, setTab] = useState<'all' | 'commit' | 'change-request'>('all')
     const detailDialog = useRef<HubActivityDialogHandle>(null)
     const { refresh, refreshLabel, refreshing: busy } = useActivityRefresh(run, start, end, state.settings.timezone)
@@ -246,8 +248,8 @@ export function WeeklyHub({
     }, [items, state.settings.timezone])
     const repositoryCount = repositorySummary.entries.length
     const selection = useMemo(
-        () => projection.select({ project, day: dayFilter.day, kind: tab }),
-        [projection, project, dayFilter.day, tab]
+        () => projection.select({ projects, day: dayFilter.day, kind: tab }),
+        [projection, projects, dayFilter.day, tab]
     )
     const dayGroups = selection.groups
     const period = `${formatDate(start)} – ${formatDate(end, { month: 'short', day: 'numeric', year: 'numeric' })}`
@@ -277,13 +279,18 @@ export function WeeklyHub({
                         onClick={() => setTab(value)}
                     >
                         {value === 'all' ? 'All activity' : value === 'commit' ? 'Commits' : 'Requests & reviews'}
-                        <AnimatedCounter variant="inline" value={selection.counts[value]} />
+                        <span
+                            className="activity-filter-count"
+                            data-total={projection.weekCounts[value].toLocaleString('en-US')}
+                        >
+                            <AnimatedCounter variant="inline" value={selection.counts[value]} />
+                        </span>
                     </Button>
                 ))}
             </div>
             <div className="hub-filter-group hub-filter-scope" role="group" aria-label="Day and project">
                 <ActivityDayFilter week={start} value={dayFilter.day} onValueChange={dayFilter.setDay} />
-                <ProjectFilter repositories={repositories} value={project} onValueChange={setProject} />
+                <ProjectFilter filter={projectFilter} />
             </div>
         </HubFilterDock>
     )
@@ -316,7 +323,7 @@ export function WeeklyHub({
                     items.length
                         ? (() => {
                               setTab('all')
-                              setProject('all')
+                              projectFilter.clear()
                               dayFilter.setDay('all')
                           })()
                         : state.repositories.some((repo) => !repo.removed)
@@ -588,8 +595,8 @@ export function WeeklyHub({
                                             <aside>
                                                 <RepositoryActivity
                                                     onHighlightChange={highlightRepository}
-                                                    project={project}
-                                                    onProjectChange={setProject}
+                                                    projects={projects}
+                                                    onProjectToggle={projectFilter.toggle}
                                                     summary={repositorySummary}
                                                     hasRepositories={state.repositories.some((repo) => !repo.removed)}
                                                 />

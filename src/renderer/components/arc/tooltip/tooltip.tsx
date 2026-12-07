@@ -8,6 +8,8 @@ import { motionTokens } from '../motion-tokens'
 import styles from './tooltip.module.css'
 
 export interface TooltipProps {
+    /** Also reveal an option's tip when keyboard focus is managed with aria-activedescendant. */
+    activeDescendant?: boolean
     content: ReactNode
     children: ReactElement
     side?: 'top' | 'bottom' | 'left' | 'right'
@@ -109,7 +111,7 @@ function TooltipText({ text }: { text: string }) {
     )
 }
 
-export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
+export function Tooltip({ content, children, side = 'top', activeDescendant = false }: TooltipProps) {
     const isWarm = useSyncExternalStore(warmth.subscribe, warmth.get, () => false)
     // Controlled so the instant flag lands in the same render that mounts the content (Radix reports uncontrolled changes a frame late).
     const [open, setOpen] = useState(false)
@@ -122,7 +124,7 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
     return (
         <TooltipPrimitive.Provider delayDuration={DELAY} skipDelayDuration={0}>
             <TooltipPrimitive.Root
-                open={open}
+                open={activeDescendant || open}
                 delayDuration={isWarm ? 0 : DELAY}
                 onOpenChange={(next) => {
                     if (next) setInstant(warmth.get())

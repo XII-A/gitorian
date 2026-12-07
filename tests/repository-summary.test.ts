@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { hubActivity, hubRepository, largeHubFixture } from './hub-fixtures'
 import { summarizeRepositoryActivity } from '../src/renderer/repository-markers'
+import { projectOptions } from '../src/renderer/project-options'
 it('keeps the complete identity map while bounding chart categories and preserving totals', () => {
     const fixture = largeHubFixture()
     const summary = summarizeRepositoryActivity(fixture.repositories, fixture.activities)
@@ -20,4 +21,22 @@ it('disambiguates equal names with their repository location', () => {
     expect(duplicates).toHaveLength(2)
     expect(new Set(duplicates.map((row) => row.label)).size).toBe(2)
     expect(summary.chart.reduce((sum, row) => sum + row.value, 0)).toBe(summary.total)
+})
+it('distinguishes worktrees, the reset choice and unnamed repositories in the picker', () => {
+    const choices = projectOptions([
+        hubRepository(0, { name: 'api', path: 'C:/work/production/api' }),
+        hubRepository(1, { name: 'api', path: 'C:/work/staging/api' }),
+        hubRepository(2, { name: 'All projects', path: 'C:/services/All projects' }),
+        hubRepository(3, { name: '', path: '' }),
+        hubRepository(4, { name: '   ', path: '' }),
+        hubRepository(5, { name: 'paused-migration', removed: true }),
+        hubRepository(6, { name: 'offline-archive', available: false })
+    ])
+    expect(choices.slice(0, 2).map((choice) => choice.label)).toEqual(['production / api', 'staging / api'])
+    expect(choices.find((choice) => choice.name === 'All projects')?.label).toBe('services / All projects')
+    const unnamed = choices.filter((choice) => choice.name === 'Unnamed repository')
+    expect(unnamed).toHaveLength(2)
+    expect(new Set(unnamed.map((choice) => choice.label)).size).toBe(2)
+    expect(choices.some((choice) => choice.name === 'paused-migration')).toBe(false)
+    expect(choices.find((choice) => choice.name === 'offline-archive')).toBeDefined()
 })

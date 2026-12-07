@@ -53,6 +53,9 @@ export interface WaffleChartProps {
     accentKey?: string | null
     /** Controlled focused category. Others dim while one is focused. */
     activeKey?: string | null
+    /** Controlled multi-selection. The focused cell still previews one category at a time. */
+    activeKeys?: readonly string[]
+    onToggleKey?: (key: string) => void
     defaultActiveKey?: string | null
     isSelectable?: (key: string) => boolean
     onActiveChange?: (key: string | null) => void
@@ -151,6 +154,8 @@ export function WaffleChart({
     compactLegend = false,
     accentKey,
     activeKey,
+    activeKeys,
+    onToggleKey,
     defaultActiveKey = null,
     onActiveChange,
     isSelectable,
@@ -209,12 +214,17 @@ export function WaffleChart({
         onActiveChange?.(key)
     }
     const toggle = (key: string | undefined) => {
-        if (key && (!isSelectable || isSelectable(key))) setPinned(pinned === key ? null : key)
+        if (!key || (isSelectable && !isSelectable(key))) return
+        if (activeKeys) onToggleKey?.(key)
+        else setPinned(pinned === key ? null : key)
     }
     const [pointer, setPointer] = useState<Pointer>(null)
     const [preview, setPreview] = useState<string | null>(null)
-    const focusKey = pointer?.key ?? preview ?? pinned
+    const focusKey = pointer?.key ?? preview ?? (activeKeys ? null : pinned)
     const active = focusKey && data.some((item) => item.key === focusKey) ? focusKey : null
+    const isPinned = (key: string) => (activeKeys ? activeKeys.includes(key) : key === pinned)
+    const highlighted = (key: string) => (active ? active === key : isPinned(key))
+    const hasHighlight = !!active || data.some((item) => isPinned(item.key))
 
     useEffect(() => {
         onPreviewChange?.(active)
@@ -318,7 +328,7 @@ export function WaffleChart({
     // Arrows walk the grid cell by cell; Page keys jump between categories.
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (empty) return
-        if ((event.key === 'Enter' || event.key === ' ') && onActiveChange) {
+        if ((event.key === 'Enter' || event.key === ' ') && (onActiveChange || onToggleKey)) {
             event.preventDefault()
             toggle((pointer ?? pointAt(0))?.key)
             return
@@ -389,13 +399,13 @@ export function WaffleChart({
                             height: height || undefined,
                             aspectRatio: height ? undefined : `${columns} / ${rows}`
                         }}
-                        data-active={active ? true : undefined}
+                        data-active={hasHighlight || undefined}
                         role="group"
                         tabIndex={empty ? -1 : 0}
                         aria-roledescription="waffle chart"
                         aria-label={`${label}. ${count} cells. Use arrow keys to move between cells, Page Up and Page Down to jump between categories.`}
                         onClick={
-                            onActiveChange
+                            onActiveChange || onToggleKey
                                 ? (event) => toggle(pointAt(slotAt(event.clientX, event.clientY))?.key)
                                 : undefined
                         }
@@ -420,7 +430,7 @@ export function WaffleChart({
                                 const { x, y } = place(cell.slot)
                                 const travel = moved.has(cell.id) && !reduced
                                 const delay = reduced ? 0 : (cell.slot / count) * 0.32
-                                const on = cell.key !== null && cell.key === active
+                                const on = cell.key !== null && highlighted(cell.key)
                                 const shown = inView || reduced
                                 // A travelling cell dips while it flies, so the flow reads as cells lifting out of one block and landing in another.
                                 const dip = travel ? [1, 0.62 + (version % 2) * 0.001, 1] : 1
@@ -508,9 +518,9 @@ export function WaffleChart({
                                     type="button"
                                     className={styles.item}
                                     disabled={isSelectable && !isSelectable(item.key)}
-                                    aria-pressed={pinned === item.key}
-                                    data-on={active === item.key || undefined}
-                                    data-dim={(active !== null && active !== item.key) || undefined}
+                                    aria-pressed={isPinned(item.key)}
+                                    data-on={highlighted(item.key) || undefined}
+                                    data-dim={(hasHighlight && !highlighted(item.key)) || undefined}
                                     onClick={() => toggle(item.key)}
                                     onPointerEnter={(event) => {
                                         if (event.pointerType === 'mouse') setPreview(item.key)

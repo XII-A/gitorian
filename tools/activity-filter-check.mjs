@@ -25,15 +25,22 @@ export async function checkActivityFilterReset() {
         const option = await waitFor(
             () =>
                 Array.from(document.querySelectorAll('[data-radix-popper-content-wrapper] [role="option"]')).find(
-                    (node) => node.textContent === value
+                    (node) => (node.getAttribute('aria-label') ?? node.textContent) === value
                 ),
             `${label} option`
         )
         option.click()
-        await waitFor(
-            () => input.value === value && input.getAttribute('aria-expanded') === 'false',
-            `${label} selection`
-        )
+        if (label === 'Projects') {
+            await waitFor(
+                () => option.getAttribute('aria-selected') === 'true' && document.activeElement === input,
+                'project remains editable'
+            )
+        } else {
+            await waitFor(
+                () => input.value === value && input.getAttribute('aria-expanded') === 'false',
+                `${label} selection`
+            )
+        }
     }
     const observations = []
     const row = filters.querySelector('.activity-filter-items')
@@ -48,7 +55,17 @@ export async function checkActivityFilterReset() {
         const sameRow = chips.every((bounds) => Math.abs(bounds.top - chips[0].top) < 1)
         const overflowing = viewport.scrollWidth > viewport.clientWidth + 1
         const cues = !!filters.querySelector('.activity-filter-arrow')
-        const result = { phase, width, sameRow, overflowing, cues, height: filters.getBoundingClientRect().height }
+        const result = {
+            phase,
+            width,
+            sameRow,
+            overflowing,
+            cues,
+            height: filters.getBoundingClientRect().height,
+            viewportWidth: viewport.clientWidth,
+            contentWidth: viewport.scrollWidth,
+            chipWidths: chips.map((chip) => chip.width)
+        }
         observations.push(result)
         if (!sameRow || overflowing !== cues || (width === 760 && overflowing))
             throw new Error(`Filter row failed: ${JSON.stringify(result)}`)
@@ -73,6 +90,8 @@ export async function checkActivityFilterReset() {
         if (option !== hit && !option.contains(hit))
             throw new Error('Project menu is clipped or covered by the scrolling toolbar')
         option.click()
+        await waitFor(() => option.getAttribute('aria-selected') === 'true', 'project selected in open menu')
+        document.querySelector('button[aria-label="Close projects"]:not([inert])').click()
         await waitFor(
             () => picker()?.getAttribute('aria-expanded') === 'false',
             'project menu closed and focus restored'
@@ -162,8 +181,9 @@ export async function checkActivityFilterReset() {
         if (!focusRevealed) throw new Error('Focused history filter remains clipped')
         history.click()
         await waitFor(() => document.querySelector('[role="dialog"]'), 'open history dialog')
-        await choose('Project', 'developer', 'developer-docs')
-        await choose('Branch', 'offline', 'feat/offline-queue')
+        await choose('Projects', 'developer', 'developer-docs')
+        await choose('Projects', 'mobile', 'mobile-app')
+        await choose('Branch', 'offline', 'developer-docs / feat/offline-queue')
         const load = await waitFor(
             () =>
                 Array.from(document.querySelectorAll('[role="dialog"] button')).find(
@@ -197,8 +217,10 @@ export async function checkActivityFilterReset() {
         active.click()
         await pause(500)
         const stableHeight = Math.abs(filters.getBoundingClientRect().height - height) < 1
-        const projectRestoresFocus = await pickProject('developer-docs')
-        const resetRestoresFocus = await pickProject('All Projects')
+        if (picker().title !== 'developer-docs and 1 more project')
+            throw new Error('Clearing history lost the selected projects')
+        const projectRestoresFocus = await pickProject('survey-builder')
+        const resetRestoresFocus = await pickProject('All projects')
         const wheel = new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true })
         viewport.dispatchEvent(wheel)
         const verticalWheelPreserved = !wheel.defaultPrevented
@@ -232,4 +254,48 @@ export async function checkActivityFilterReset() {
         filters.style.width = originalWidth
         frame.style.gridTemplateColumns = originalColumns
     }
+}
+/** Compare the resting chip and the open search field through single, combined and cleared scopes. */
+export async function measureProjectPickerSelection() {
+    const chip = document.querySelector('.project-filter')
+    chip.scrollIntoView({ block: 'nearest' })
+    chip.querySelector('button[role="combobox"]').click()
+    const popup = () => document.querySelector('.project-chip[data-floating][data-open]')
+    const neighbors = chip
+        .closest('.activity-filter-items')
+        .querySelectorAll('.hub-filter-chip,.ws-filter-chip,.activity-day-filter')
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 500))
+    await settle()
+    const measure = () => {
+        const field = popup().querySelector('input').getBoundingClientRect()
+        const box = chip.getBoundingClientRect()
+        const frame = { width: box.width, chipX: box.x, x: field.x, y: field.y, inputWidth: field.width }
+        neighbors.forEach((control, index) => {
+            const bounds = control.getBoundingClientRect()
+            frame['neighborX' + index] = bounds.x
+            frame['neighborWidth' + index] = bounds.width
+        })
+        return frame
+    }
+    const start = measure()
+    const states = []
+    let maxDrift = 0
+    for (const name of ['developer-docs', 'survey-builder', 'developer-docs', 'All projects']) {
+        const option = Array.from(popup().querySelectorAll('[role="option"]')).find((row) => row.textContent === name)
+        option.click()
+        const until = performance.now() + 500
+        do {
+            await new Promise(requestAnimationFrame)
+            const frame = measure()
+            for (const key of Object.keys(start)) maxDrift = Math.max(maxDrift, Math.abs(frame[key] - start[key]))
+        } while (performance.now() < until)
+        states.push(measure())
+    }
+    popup().querySelector('[aria-label="Close projects"]').click()
+    const deadline = performance.now() + 2500
+    while (!chip.querySelector('button[role="combobox"]')) {
+        if (performance.now() > deadline) throw new Error('Project picker did not finish closing')
+        await new Promise(requestAnimationFrame)
+    }
+    return { start, states, maxDrift, finalWidth: chip.getBoundingClientRect().width }
 }
