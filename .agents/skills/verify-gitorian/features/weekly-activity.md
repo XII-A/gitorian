@@ -68,7 +68,9 @@ The Hub uses a sticky `HubFilterDock` around the same Arc controls. Its flow sen
 - Check both 5px inner insets, the 8px group gap, 1px divider and 53px viewport clearance. At desktop width expect zero overflow, arrows or visible scrollbar. At narrow widths jump past the sentinel and verify the capsule fills the column on one row with the divider hidden.
 - Tab through the pinned controls and check that only the strip scrolls. Change a selection and verify that the glass stays centered through intermediate widths on dismissal.
 - Check both directions under reduced motion. Only the resting and optically centered endpoints should appear during the opacity fade.
-- Scrolling while a picker is open enables the sticky glass surface immediately and keeps the popup vertically attached to its trigger while horizontal compaction waits for dismissal. Menus must remain unclipped and keyboard focus must survive docking.
+- Open Day above the sticky threshold, select Wednesday and start scrolling past the sentinel in the same interaction. In `hub-pick-scroll-frames.json`, the closing surface must stay within 2px of the anchor on every frame, including the inline handoff. Require intermediate dock movement during contraction, zero material delay during scroll and final optical gaps within 1px.
+- Open Projects above the sentinel. Scroll the overview 12px, then 20px total, crossing the sentinel. Search keeps focus and the glass stays full width. Continue past 20px. In `hub-scroll-dismiss-frames.json`, require dismissal without trigger focus, continued page travel, anchor tracking and the same centered dock at rest. Horizontal toolbar travel and scroll inside the options list leave the picker open.
+- With All days and All projects, scroll to the natural end of the timeline, open Projects and select developer-docs. In `hub-project-scroll-clamp.json`, require a shorter scroll height, a native drop of more than 20px to the new maximum and an open, focused search with the project selected.
 
 In the stacked Workspace at 200% zoom, wheel and Tab must reach the filter strip. Check thousands separators in both the chip counts and activity subtitle.
 
@@ -78,7 +80,7 @@ In Demo data, the geometry check opens Projects in each screen and samples the v
 
 In the workspace, compare label typography immediately before and after the floating-to-inline handoff: the portal must retain the workspace font used to measure the chip. Labels that fit at rest must remain untruncated through closing; review both a dated day and a selected project.
 
-The closing menu keeps its background, border and shadow through the main contraction, then fades them together as the chip settles. Check a quick open-close and reopening during that fade; the handoff must wait for the material transition as well as geometry, while reopening and reduced motion have no fade delay.
+The closing menu keeps its background, border and shadow through the main contraction, then fades them together as the chip settles. Check a quick open-close and reopening during that fade; the handoff must wait for the material transition as well as geometry, while reopening, reduced motion and a scroll-interrupted close have no fade delay.
 
 ## Day navigation and timeline disclosure
 

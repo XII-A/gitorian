@@ -87,10 +87,13 @@
    Opening removes the delay, so a close can reverse immediately. */
 .root[data-floating]:not([data-open]) .shape {
     transition-duration: var(--duration-fast);
-    transition-delay: var(--duration-standard);
+    transition-delay: var(--ms-close-delay, var(--duration-standard));
 }
 .root[data-floating]:not([data-open]) .shape::after {
-    transition-delay: var(--duration-standard);
+    transition-delay: var(--ms-close-delay, var(--duration-standard));
+}
+.root[data-scroll-closing] {
+    --ms-close-delay: 0s;
 }
 @media (prefers-reduced-motion: reduce) {
     .root[data-floating]:not([data-open]) .shape,

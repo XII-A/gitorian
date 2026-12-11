@@ -200,8 +200,8 @@ function HubFilterDock({
         let pinned = marker.getBoundingClientRect().top <= viewport.getBoundingClientRect().top + inset
         const sync = () => {
             setStuck(pinned)
-            // Keep the horizontal layout still until an open picker returns to its inline anchor.
-            if (surface.querySelector('[data-portaled]')) {
+            // Keep the horizontal layout still while the picker is open.
+            if (surface.querySelector('[data-open]')) {
                 progress.stop()
                 return
             }
@@ -230,7 +230,7 @@ function HubFilterDock({
         sync()
         viewport.addEventListener('scroll', checkJump, { passive: true })
         const picker = new MutationObserver(sync)
-        picker.observe(surface, { subtree: true, attributes: true, attributeFilter: ['data-portaled'] })
+        picker.observe(surface, { subtree: true, attributes: true, attributeFilter: ['data-open'] })
         observer.observe(marker)
         return () => {
             observer.disconnect()

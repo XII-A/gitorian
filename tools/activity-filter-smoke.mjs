@@ -13,6 +13,68 @@ import {
     measureProjectPickerSelection
 } from './activity-filter-check.mjs'
 
+/** Sample the visible face and its live anchor in the same renderer frame, including the inline handoff. */
+async function scrollPastDock(pickDay, measureDock) {
+    const dock = document.querySelector('.hub-filter-dock')
+    const anchor = dock.querySelector(`${pickDay ? '.activity-day-filter' : '.project-filter'} [data-part="anchor"]`)
+    const view = document.querySelector('.hub-scroll').firstElementChild
+    const popup = document.querySelector('[data-floating][data-open]')
+    const shape = popup.firstElementChild
+    const edge = popup.dataset.align === 'end' ? 'right' : 'left'
+    const origin = view.scrollTop
+    const frames = []
+    const start = performance.now()
+    const sample = () => {
+        const target = anchor.getBoundingClientRect()
+        const face = (popup.isConnected ? shape : anchor.querySelector('[role="combobox"]')).getBoundingClientRect()
+        const glass = measureDock()
+        const material = shape
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation instanceof CSSTransition && animation.effect.target === shape)
+        frames.push({
+            ms: performance.now() - start,
+            scroll: view.scrollTop - origin,
+            open: popup.hasAttribute('data-open') && popup.isConnected,
+            floating: popup.isConnected,
+            yError: face.top - target.top,
+            edgeError: face[edge] - target[edge],
+            anchorY: target.top,
+            glassX: glass.x,
+            glassWidth: glass.width,
+            pinned: dock.hasAttribute('data-stuck'),
+            materialDelay: Math.max(0, ...material.map((animation) => animation.effect.getTiming().delay)),
+            delay: getComputedStyle(shape).transitionDelay,
+            triggerFocused: document.activeElement?.matches('button[role="combobox"]')
+        })
+    }
+    sample()
+    if (pickDay) {
+        const options = [...popup.querySelectorAll('[role="option"]')]
+        options.find((option) => option.textContent.includes('Wednesday')).click()
+    } else {
+        for (const distance of [12, 20]) {
+            view.scrollTop = origin + distance
+            await new Promise(requestAnimationFrame)
+            await new Promise(requestAnimationFrame)
+            sample()
+            if (
+                !frames.at(-1).open ||
+                Math.abs(frames.at(-1).scroll - distance) > 0.01 ||
+                document.activeElement !== popup.querySelector('input') ||
+                Math.abs(frames.at(-1).glassWidth - frames[0].glassWidth) > 1 ||
+                (distance === 20 && !frames.at(-1).pinned)
+            )
+                throw new Error('Small page scroll: ' + JSON.stringify(frames.at(-1)))
+        }
+    }
+    view.scrollBy({ top: 240, behavior: 'smooth' })
+    do {
+        await new Promise(requestAnimationFrame)
+        sample()
+    } while (performance.now() - start < 1250)
+    return { frames, settled: measureDock(), pinned: dock.hasAttribute('data-stuck') }
+}
+
 const output = process.env.GITORIAN_VERIFY_OUTPUT
 if (!process.env.GITORIAN_VERIFY_STATE || !output) throw new Error('Run pnpm verify activity-filters')
 const directory = join(process.env.GITORIAN_VERIFY_STATE, 'profile')
@@ -343,11 +405,42 @@ app.on('browser-window-created', (_, window) => {
                 )
             await js(chartButton('developer-docs') + '.click()')
             await wait(`document.querySelector('.project-filter button')?.title==='All projects'`)
-            await js(`document.querySelector('.activity-day-filter button[role="combobox"]').click()`)
-            await wait(`!!document.querySelector('[data-floating][data-open] [role="option"]')`)
-            await js(`Array.from(document.querySelectorAll('[data-floating][data-open] [role="option"]'))
-                .find(option => option.textContent.includes('Wednesday')).click()`)
-            await wait(`!!document.querySelector('.hub-filters .activity-day-filter [role="combobox"]')`)
+            const interruptScroll = async (pickDay) => {
+                await js(`(() => {
+                    const view = document.querySelector('.hub-scroll').firstElementChild
+                    view.scrollTop += document.querySelector('.hub-filter-sentinel').getBoundingClientRect().top -
+                        view.getBoundingClientRect().top - ${pickDay ? 72 : 20}
+                    view.scrollTop = Math.round(view.scrollTop / 4) * 4
+                })()`)
+                await wait(`!${dockGeometry}.typesX && !document.querySelector('.hub-filter-dock[data-stuck]')`)
+                const picker = pickDay ? '.activity-day-filter' : '.project-filter'
+                await js(`document.querySelector('${picker} button[role="combobox"]').click()`)
+                await wait(`!!document.querySelector('[data-floating][data-open] [role="option"]')`)
+                await new Promise((done) => setTimeout(done, 500))
+                const observation = await js(`(${scrollPastDock.toString()})(${pickDay}, ${measureHubDock.toString()})`)
+                const scenario = pickDay ? 'pick-scroll' : 'scroll-dismiss'
+                writeFileSync(join(output, `hub-${scenario}-frames.json`), JSON.stringify(observation, null, 2))
+                const { frames, settled, pinned } = observation
+                const closing = frames.filter((f) => !f.open && f.floating)
+                const firstClosed = frames.find((f) => !f.open)
+                if (
+                    !pinned ||
+                    frames.at(-1).floating ||
+                    frames.at(-1).scroll < 220 ||
+                    frames[0].anchorY - frames.at(-1).anchorY < (pickDay ? 20 : 3) ||
+                    !closing.some((f) => f.glassX > 0.5 && f.glassX < settled.x - 0.5) ||
+                    !closing.some((f) => f.scroll > 20 && f.delay === '0s') ||
+                    closing.some((f) => f.delay === '0s' && f.materialDelay > 0) ||
+                    frames.some((f) => Math.abs(f.yError) > 2 || (!f.open && Math.abs(f.edgeError) > 2)) ||
+                    (!pickDay && (!firstClosed || firstClosed.scroll <= 20 || frames.some((f) => f.triggerFocused))) ||
+                    Math.abs(settled.leftGap - settled.rightGap) > 1 ||
+                    Math.abs(settled.gap - 8) > 0.1
+                )
+                    throw new Error(
+                        `Dock or picker lost its anchor during ${scenario}. See hub-${scenario}-frames.json`
+                    )
+            }
+            await interruptScroll(true)
             const dayLabel = await js(
                 `(() => {
                     const trigger = document.querySelector('.hub-filters .activity-day-filter [role="combobox"]')
@@ -445,58 +538,7 @@ app.on('browser-window-created', (_, window) => {
             writeFileSync(join(output, 'sky-scroll-resume.json'), JSON.stringify(skyResume, null, 2))
             if (!skyResume.retainedCanvas) throw new Error('Sky scroll return recreated the WebGL canvas')
             await js(`document.querySelector('.hub-filter-dock').style.width=''`)
-            const pickerScroll = []
-            for (const picker of ['.activity-day-filter', '.project-filter']) {
-                await js(`(() => {
-                    const view = document.querySelector('.hub-scroll').firstElementChild
-                    view.scrollTop += document.querySelector('.hub-filter-sentinel').getBoundingClientRect().top -
-                        view.getBoundingClientRect().top - 72
-                })()`)
-                await wait(
-                    `!${dockGeometry}.typesX && !document.querySelector('.hub-filter-dock').hasAttribute('data-stuck')`
-                )
-                await js(`document.querySelector('${picker} button[role="combobox"]').click()`)
-                await wait(`!!document.querySelector('[data-floating][data-open]')`)
-                const observation = await js(`(async () => {
-                    const dock = document.querySelector('.hub-filter-dock')
-                    const anchor = dock.querySelector('${picker} [data-part="anchor"]')
-                    const popup = document.querySelector('[data-floating][data-open]').firstElementChild
-                    const viewport = document.querySelector('.hub-scroll').firstElementChild
-                    const glass = dock.querySelector('.hub-filter-glass')
-                    const types = dock.querySelector('.hub-filter-types')
-                    const initialTop = anchor.getBoundingClientRect().top
-                    let maxTopDelta = 0, maxInset = 0, maxWidthDelta = 0
-                    viewport.scrollBy({top: 300, behavior: 'smooth'})
-                    const deadline = performance.now() + 900
-                    do {
-                        await new Promise(requestAnimationFrame)
-                        const column = dock.getBoundingClientRect()
-                        maxTopDelta = Math.max(maxTopDelta, Math.abs(popup.getBoundingClientRect().top - anchor.getBoundingClientRect().top))
-                        maxInset = Math.max(maxInset, Math.abs(types.getBoundingClientRect().left - column.left))
-                        maxWidthDelta = Math.max(maxWidthDelta, Math.abs(glass.getBoundingClientRect().width - column.width))
-                    } while (performance.now() < deadline)
-                    return {picker: '${picker}', travel: initialTop - anchor.getBoundingClientRect().top,
-                        protected: dock.hasAttribute('data-stuck') && getComputedStyle(glass).opacity === '1',
-                        maxTopDelta, maxInset, maxWidthDelta}
-                })()`)
-                pickerScroll.push(observation)
-                if (
-                    !observation.protected ||
-                    observation.travel < 10 ||
-                    observation.maxTopDelta > 1 ||
-                    observation.maxInset > 1 ||
-                    observation.maxWidthDelta > 1
-                )
-                    throw new Error(
-                        'Open picker lost its anchor or full-width glass during scroll: ' + JSON.stringify(observation)
-                    )
-                key('Escape')
-                await wait(`(() => {
-                    const g = ${dockGeometry}
-                    return g.x > 0 && Math.abs(g.leftGap - g.rightGap) <= 1 && Math.abs(g.start - 5) < 0.1 && Math.abs(g.gap - 8) < 0.1
-                })()`)
-            }
-            writeFileSync(join(output, 'hub-scroll-open-picker.json'), JSON.stringify(pickerScroll, null, 2))
+            await interruptScroll(false)
             const dockedInset = (await js(dockGeometry)).typesX
             window.webContents.debugger.attach()
             try {
@@ -529,6 +571,47 @@ app.on('browser-window-created', (_, window) => {
             } finally {
                 window.webContents.debugger.detach()
             }
+            // Restore the full, naturally sized timeline so selecting one project clamps real native scrolling.
+            await js(`document.querySelector('.activity-day-filter [role="combobox"]').click()`)
+            await wait(`!!document.querySelector('[data-floating][data-open]')`)
+            await js(
+                `Array.from(document.querySelectorAll('[data-floating] [role="option"]')).find(n => n.textContent === 'All days').click()`
+            )
+            await wait(`!document.querySelector('[data-floating]')`)
+            await js(`document.querySelector('.hub-timeline').style.minHeight = ''
+                const clampView = document.querySelector('.hub-scroll').firstElementChild
+                clampView.scrollTop = clampView.scrollHeight`)
+            await wait(`document.querySelector('.hub-filter-dock[data-stuck]') !== null`)
+            await js(`document.querySelector('.project-filter [role="combobox"]').click()`)
+            await wait(`document.activeElement?.matches('[data-floating] input')`)
+            const clamp = await js(`(async () => {
+                const view = document.querySelector('.hub-scroll').firstElementChild
+                const popup = document.querySelector('[data-floating][data-open]')
+                const option = [...popup.querySelectorAll('[role="option"]')].find(n => n.textContent === 'developer-docs')
+                const before = { top: view.scrollTop, height: view.scrollHeight }
+                option.click()
+                const until = performance.now() + 500
+                do { await new Promise(requestAnimationFrame) } while (performance.now() < until)
+                return { before, top: view.scrollTop, height: view.scrollHeight, max: view.scrollHeight - view.clientHeight,
+                    open: popup.isConnected && popup.hasAttribute('data-open'), selected: option.getAttribute('aria-selected'),
+                    focused: document.activeElement === popup.querySelector('input') }
+            })()`)
+            writeFileSync(join(output, 'hub-project-scroll-clamp.json'), JSON.stringify(clamp, null, 2))
+            if (
+                clamp.before.top - clamp.top <= 20 ||
+                clamp.height >= clamp.before.height ||
+                Math.abs(clamp.top - clamp.max) > 1 ||
+                !clamp.open ||
+                !clamp.focused ||
+                clamp.selected !== 'true'
+            )
+                throw new Error(
+                    'Narrowing Projects must clamp page scroll and keep search open: ' + JSON.stringify(clamp)
+                )
+            key('Escape')
+            await wait(`!document.querySelector('[data-floating]')`)
+            await js(chartButton('developer-docs') + '.click()')
+            await js(`document.querySelector('.hub-timeline').style.minHeight='1200px'`)
             window.setMinimumSize(0, 0)
             window.setContentSize(356, 700)
             await js(`document.querySelector('.hub-scroll').firstElementChild.scrollTop=0`)

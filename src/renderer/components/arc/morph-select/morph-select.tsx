@@ -19,8 +19,8 @@ import type {
     KeyboardEvent as ReactKeyboardEvent,
     ReactNode
 } from 'react'
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
-import type { MotionStyle, Transition, Variants } from 'motion/react'
+import { AnimatePresence, animate, cancelFrame, frame, motion, useMotionValue, useReducedMotion } from 'motion/react'
+import type { Transition, Variants } from 'motion/react'
 import { Check, ChevronDown, Search, X } from 'lucide-react'
 import { motionTokens } from '../motion-tokens'
 import styles from './morph-select.module.css'
@@ -260,6 +260,8 @@ export function MorphSelect({
 
     const [open, setOpen] = useState(false)
     const [floating, setFloating] = useState(false)
+    const [scrollClosing, setScrollClosing] = useState(false)
+    const scrollOrigins = useRef(new Map<HTMLElement, { start: number; top: number; height: number }>())
     const [portalFontFamily, setPortalFontFamily] = useState<string>()
     const [position, setPosition] = useState({ left: 0, top: 0, width: 0, viewportHeight: 0, align })
     const [query, setQuery] = useState('')
@@ -306,20 +308,8 @@ export function MorphSelect({
     const sizes = useRef({ trigger: 0, lid: 0, listW: 0, listH: 0 })
     const portalX = useMotionValue(0),
         portalY = useMotionValue(0)
-    const portalTransform = useCallback(() => {
-        const height = shapeH.get()
-        if (typeof height !== 'number' || !floating) return 'none'
-        const top = position.top + portalY.get()
-        const shift =
-            selectedValues && open
-                ? 0
-                : Math.min(Math.max(0, top - 8), Math.max(0, height - (position.viewportHeight - top - 8)))
-        return `translate3d(${portalX.get()}px, ${portalY.get() - shift}px, 0)`
-    }, [shapeH, floating, position, portalX, portalY, selectedValues, open])
-    const layerTransform = useTransform(portalTransform)
     const multiPortal = portal && selectedValues !== undefined
     const lockedWidth = useRef<number | null>(null)
-    const openTop = useRef<number | null>(null)
     const live = useRef({ open: false, reduced: false, measured: false })
     useLayoutEffect(() => {
         live.current.reduced = reduced
@@ -387,6 +377,16 @@ export function MorphSelect({
         return () => observer.disconnect()
     }, [place, selectedOption?.label, floating])
 
+    const pendingFocus = useRef<'trigger' | 'input' | null>(null)
+    const typeahead = useRef({ buffer: '', at: 0 })
+    const close = useCallback((restoreFocus: boolean) => {
+        lockedWidth.current = null
+        returnFocus.current = restoreFocus
+        typeahead.current.buffer = ''
+        if (restoreFocus) pendingFocus.current = 'trigger'
+        setOpen(false)
+    }, [])
+
     const positionPortal = useCallback(() => {
         const rect = anchorRef.current?.getBoundingClientRect()
         if (!rect) return
@@ -411,120 +411,6 @@ export function MorphSelect({
         )
     }, [align, panelWidth])
     useLayoutEffect(() => {
-        if (!floating) {
-            if (returnFocus.current) {
-                returnFocus.current = false
-                triggerRef.current?.focus({ preventScroll: true })
-            }
-            return
-        }
-        let frame = 0
-        let revealed = false
-        let lastLeft = NaN,
-            lastTop = NaN
-        const syncAnchor = () => {
-            const anchor = anchorRef.current
-            if (!anchor) return
-            // Reveal the final-sized chip while its floating face is still visible. Otherwise
-            // focus restoration can scroll the toolbar only after the portal disappears.
-            if (live.current.open && multiPortal) {
-                const rect = anchor.getBoundingClientRect()
-                if (rect.top !== openTop.current) {
-                    openTop.current = rect.top
-                    const openHeight = sizes.current.lid + (listFaceRef.current?.offsetHeight ?? 0)
-                    const shift = Math.min(
-                        Math.max(0, rect.top - 8),
-                        Math.max(0, rect.top + openHeight + 8 - position.viewportHeight)
-                    )
-                    portalY.jump(rect.top - position.top - shift)
-                }
-                return
-            }
-            if (live.current.open) revealed = false
-            if (!live.current.open && !revealed) {
-                revealed = true
-                revealAnchor?.(anchor)
-            }
-            const rect = anchor.getBoundingClientRect()
-            const left = position.align === 'end' ? rect.right - position.width : rect.left
-            if (left !== lastLeft || rect.top !== lastTop) {
-                const x = left - position.left,
-                    y = rect.top - position.top
-                if (live.current.open || live.current.reduced) {
-                    portalX.jump(x)
-                    portalY.jump(y)
-                } else {
-                    animate(portalX, x, SHRINK)
-                    animate(portalY, y, SHRINK)
-                }
-                lastLeft = left
-                lastTop = rect.top
-            }
-        }
-        const followAnchor = () => {
-            syncAnchor()
-            // Width, height and position can settle on different frames, especially after
-            // a search or a longer selection. Reopening simply retargets these same values.
-            if (
-                !live.current.open &&
-                ![anchorW, shapeW, shapeH, radius, portalX, portalY].some((value) => value.isAnimating()) &&
-                !shapeRef.current?.getAnimations().some((animation) => animation.playState === 'running')
-            ) {
-                setFloating(false)
-                return
-            }
-            frame = requestAnimationFrame(followAnchor)
-        }
-        frame = requestAnimationFrame(followAnchor)
-        const ancestors: HTMLElement[] = []
-        for (let node = anchorRef.current?.parentElement; node; node = node.parentElement) {
-            if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflow)) ancestors.push(node)
-        }
-        const onScroll = () => {
-            if (!live.current.open) return
-            syncAnchor()
-            // Motion schedules its render for another frame. Native scrolling has already moved the anchor.
-            if (portalRef.current) portalRef.current.style.transform = portalTransform()
-        }
-        const onResize = () => {
-            if (live.current.open && anchorRef.current) revealAnchor?.(anchorRef.current)
-            portalX.jump(0)
-            positionPortal()
-        }
-        for (const node of ancestors) node.addEventListener('scroll', onScroll, { passive: true })
-        window.addEventListener('resize', onResize)
-        const strip = anchorRef.current?.closest('.activity-filter-viewport')
-        let previousWidth = strip?.clientWidth
-        const resize = new ResizeObserver(() => {
-            if (strip && strip.clientWidth !== previousWidth) {
-                previousWidth = strip.clientWidth
-                onResize()
-            }
-        })
-        if (strip) resize.observe(strip)
-        return () => {
-            cancelAnimationFrame(frame)
-            resize.disconnect()
-            for (const node of ancestors) node.removeEventListener('scroll', onScroll)
-            window.removeEventListener('resize', onResize)
-        }
-    }, [
-        floating,
-        open,
-        multiPortal,
-        revealAnchor,
-        positionPortal,
-        portalTransform,
-        position,
-        portalX,
-        portalY,
-        anchorW,
-        shapeW,
-        shapeH,
-        radius
-    ])
-
-    useLayoutEffect(() => {
         if (live.current.open === open) return
         live.current.open = open
         // A pick changes the label and closes in the same commit, so both faces are read fresh before the shape moves.
@@ -543,13 +429,137 @@ export function MorphSelect({
     }, [open, place])
 
     useLayoutEffect(() => {
-        if (!multiPortal || !open) return
-        const top = anchorRef.current?.getBoundingClientRect().top ?? position.top
-        openTop.current = top
-        const height = sizes.current.lid + (listFaceRef.current?.offsetHeight ?? 0)
-        const shift = Math.min(Math.max(0, top - 8), Math.max(0, top + height + 8 - position.viewportHeight))
-        portalY.jump(top - position.top - shift)
-    }, [multiPortal, open, position, portalY])
+        if (!floating) {
+            if (returnFocus.current) {
+                returnFocus.current = false
+                triggerRef.current?.focus({ preventScroll: true })
+            }
+            return
+        }
+        const layer = portalRef.current
+        const anchor = anchorRef.current
+        if (!layer || !anchor) return
+        let openTop: number | undefined
+        let revealOnClose = !open
+        const syncAnchor = () => {
+            const rect = anchor.getBoundingClientRect()
+            let shift = 0
+            if (open && multiPortal) {
+                // Search and option toggles keep the fitted horizontal edge fixed for this session.
+                if (rect.top !== openTop) {
+                    openTop = rect.top
+                    const height = sizes.current.lid + (listFaceRef.current?.offsetHeight ?? 0)
+                    const fit = Math.min(
+                        Math.max(0, rect.top - 8),
+                        Math.max(0, rect.top + height + 8 - position.viewportHeight)
+                    )
+                    portalY.jump(rect.top - position.top - fit)
+                }
+            } else {
+                const left = position.align === 'end' ? rect.right - position.width : rect.left
+                portalX.jump(left - position.left)
+                portalY.jump(rect.top - position.top)
+                const height = shapeH.get()
+                if (open && typeof height === 'number')
+                    shift = Math.min(
+                        Math.max(0, rect.top - 8),
+                        Math.max(0, rect.top + height + 8 - position.viewportHeight)
+                    )
+            }
+            // The dock has already rendered its spring, or the browser has already scrolled.
+            // Write in this frame so the floating surface and the inline edge paint together.
+            const transform = `translate3d(${portalX.get()}px, ${portalY.get() - shift}px, 0)`
+            if (layer.style.transform !== transform) layer.style.transform = transform
+        }
+        const followAnchor = () => {
+            if (revealOnClose) {
+                // The anchor now has the selected label's measured width.
+                revealOnClose = false
+                revealAnchor?.(anchor)
+            }
+            syncAnchor()
+            if (
+                !open &&
+                ![anchorW, shapeW, shapeH, radius].some((value) => value.isAnimating()) &&
+                !shapeRef.current?.getAnimations().some((animation) => animation.playState === 'running')
+            )
+                setFloating(false)
+        }
+        syncAnchor()
+        frame.postRender(followAnchor, true)
+        const origins = scrollOrigins.current
+        const onScroll = (event: Event) => {
+            syncAnchor()
+            const node = event.currentTarget === document ? document.scrollingElement : event.currentTarget
+            if (!(node instanceof HTMLElement)) return
+            const origin = origins.get(node)
+            if (!origin) return
+            const { scrollTop, scrollHeight } = node
+            // A shorter filtered timeline can clamp native scrollTop before this event arrives.
+            if (scrollHeight < origin.height && scrollTop < origin.top) origin.start = scrollTop
+            const moved = scrollTop !== origin.top
+            origin.top = scrollTop
+            origin.height = scrollHeight
+            if (!open && moved) setScrollClosing(true)
+            if (open && Math.abs(scrollTop - origin.start) > 20) {
+                setScrollClosing(true)
+                close(false)
+            }
+        }
+        const onResize = () => {
+            if (live.current.open && anchorRef.current) revealAnchor?.(anchorRef.current)
+            portalX.jump(0)
+            positionPortal()
+        }
+        const targets = [...origins.keys()].map((node) => (node === document.scrollingElement ? document : node))
+        for (const node of targets) node.addEventListener('scroll', onScroll, { passive: true })
+        window.addEventListener('resize', onResize)
+        const strip = anchorRef.current?.closest('.activity-filter-viewport')
+        let previousWidth = strip?.clientWidth
+        const resize = new ResizeObserver(() => {
+            if (strip && strip.clientWidth !== previousWidth) {
+                previousWidth = strip.clientWidth
+                onResize()
+            }
+        })
+        if (strip) resize.observe(strip)
+        return () => {
+            cancelFrame(followAnchor)
+            resize.disconnect()
+            for (const node of targets) node.removeEventListener('scroll', onScroll)
+            window.removeEventListener('resize', onResize)
+        }
+    }, [
+        floating,
+        open,
+        multiPortal,
+        revealAnchor,
+        positionPortal,
+        close,
+        position,
+        portalX,
+        portalY,
+        anchorW,
+        shapeW,
+        shapeH,
+        radius
+    ])
+
+    useLayoutEffect(() => {
+        const shape = shapeRef.current
+        if (!scrollClosing || !shape) return
+        // CSS keeps the original timing of transitions already waiting out the normal close delay.
+        for (const animation of shape.getAnimations({ subtree: true })) {
+            const effect = animation.effect
+            if (!(animation instanceof CSSTransition && effect instanceof KeyframeEffect && effect.target === shape))
+                continue
+            const delay = effect.getTiming().delay ?? 0
+            if (delay > 0 && typeof animation.currentTime === 'number') {
+                animation.currentTime = Math.max(0, animation.currentTime - delay)
+                effect.updateTiming({ delay: 0 })
+            }
+        }
+    }, [scrollClosing])
 
     /* The highlight glides between options on its own spring and fades when nothing is active. */
     const hy = useMotionValue(0),
@@ -583,7 +593,6 @@ export function MorphSelect({
     }, [current, hh, ho, hy, open, reduced, visibleSections])
 
     /* Focus lands in the lid: the search field when there is one, otherwise the trigger that keeps the active option. */
-    const pendingFocus = useRef<'trigger' | 'input' | null>(null)
     useLayoutEffect(() => {
         const target = pendingFocus.current
         pendingFocus.current = null
@@ -591,13 +600,21 @@ export function MorphSelect({
         if (target === 'trigger') triggerRef.current?.focus({ preventScroll: true })
     }, [open])
 
-    const typeahead = useRef({ buffer: '', at: 0 })
     /** Space opens and picks on keydown; the click a button fires on the matching keyup must not undo it. */
     const suppressClick = useRef(false)
     const [announcement, setAnnouncement] = useState('')
 
     const openList = (focus?: string | null, seed = '') => {
         if (disabled || open) return
+        if (portal) {
+            setScrollClosing(false)
+            const origins = scrollOrigins.current
+            origins.clear()
+            for (let node = anchorRef.current?.parentElement; node; node = node.parentElement) {
+                if (node === document.scrollingElement || /(auto|scroll|overlay)/.test(getComputedStyle(node).overflow))
+                    origins.set(node, { start: node.scrollTop, top: node.scrollTop, height: node.scrollHeight })
+            }
+        }
         setQuery(seed)
         setActive(focus !== undefined ? focus : selected)
         scrollIntent.current = true
@@ -617,15 +634,6 @@ export function MorphSelect({
         }
         setOpen(true)
     }
-
-    const close = useCallback((restoreFocus: boolean) => {
-        lockedWidth.current = null
-        openTop.current = null
-        returnFocus.current = restoreFocus
-        typeahead.current.buffer = ''
-        if (restoreFocus) pendingFocus.current = 'trigger'
-        setOpen(false)
-    }, [])
 
     const commit = (option: MorphSelectOption | undefined, source?: HTMLElement | null) => {
         if (!option || option.disabled) return
@@ -1233,11 +1241,12 @@ export function MorphSelect({
 
                 {floating
                     ? createPortal(
-                          <motion.div
+                          <div
                               ref={portalRef}
                               data-floating=""
                               className={[styles.root, className].filter(Boolean).join(' ')}
                               data-open={open || undefined}
+                              data-scroll-closing={scrollClosing || undefined}
                               data-align={position.align}
                               data-active-filter={activeFilter || undefined}
                               data-variant={variant}
@@ -1254,13 +1263,12 @@ export function MorphSelect({
                                       top: position.top,
                                       width: position.width,
                                       height: sizes.current.lid,
-                                      zIndex: 80,
-                                      transform: layerTransform
-                                  } as MotionStyle
+                                      zIndex: 80
+                                  } as CSSProperties
                               }
                           >
                               {surface}
-                          </motion.div>,
+                          </div>,
                           document.body
                       )
                     : surface}
