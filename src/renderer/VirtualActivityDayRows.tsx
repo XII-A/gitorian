@@ -4,6 +4,20 @@ import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import { Ellipsis } from 'lucide-react'
 import type { Activity } from '../shared/model'
 
+function filterClearance(viewport: HTMLElement) {
+    return parseFloat(getComputedStyle(viewport).getPropertyValue('--hub-filter-height')) || 80
+}
+
+function revealButton(button: HTMLButtonElement) {
+    const viewport = button.closest<HTMLElement>('[role="region"]')
+    if (!viewport) return
+    const bounds = viewport.getBoundingClientRect()
+    const row = button.getBoundingClientRect()
+    const start = bounds.top + filterClearance(viewport)
+    if (row.top < start) viewport.scrollTop += row.top - start
+    else if (row.bottom > bounds.bottom) viewport.scrollTop += row.bottom - bounds.bottom
+}
+
 export function VirtualActivityDayRows({
     day,
     items,
@@ -65,7 +79,8 @@ export function VirtualActivityDayRows({
         estimateSize: () => 88,
         overscan: 6,
         scrollMargin,
-        scrollPaddingStart: 80,
+        measureElement: (element, entry) =>
+            entry?.borderBoxSize[0]?.blockSize ?? element.getBoundingClientRect().height,
         initialRect: { width: 600, height: 800 },
         rangeExtractor: extractRange
     })
@@ -76,15 +91,10 @@ export function VirtualActivityDayRows({
         const observer = new ResizeObserver(([entry]) => {
             const next = entry?.contentRect.width ?? 0
             if (width && Math.abs(next - width) > 1) {
-                const viewport = node.closest<HTMLElement>('[role="region"]')
-                const anchor = virtualizer
-                    .getVirtualItems()
-                    .find((row) => row.end > (virtualizer.scrollOffset ?? 0) + 80)
                 virtualizer.measure()
-                list.current
-                    ?.querySelectorAll<HTMLElement>('[data-index]')
-                    .forEach((element) => virtualizer.measureElement(element))
-                if (anchor && viewport) virtualizer.scrollToIndex(anchor.index, { align: 'start' })
+                list.current?.querySelectorAll<HTMLElement>('[data-index]').forEach((element) => {
+                    virtualizer.resizeItem(Number(element.dataset.index), element.getBoundingClientRect().height)
+                })
             }
             width = next
         })
@@ -101,9 +111,10 @@ export function VirtualActivityDayRows({
                 : list.current?.querySelector<HTMLButtonElement>(`[data-index="${index}"] button`)
         if (button) {
             button.focus({ preventScroll: true })
+            revealButton(button)
             pendingFocus.current = undefined
         }
-    }, [rows, indicesById])
+    }, [rows, indicesById, focusedId])
     const navigate = (event: KeyboardEvent<HTMLUListElement>) => {
         if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return
         const item = (event.target as HTMLElement).closest<HTMLElement>('[data-index]')
@@ -113,12 +124,6 @@ export function VirtualActivityDayRows({
         event.preventDefault()
         pendingFocus.current = items[next].id
         setFocusedId(items[next].id)
-        virtualizer.scrollToIndex(next, { align: 'auto' })
-        const button = list.current?.querySelector<HTMLButtonElement>(`[data-index="${next}"] button`)
-        if (button) {
-            button.focus({ preventScroll: true })
-            pendingFocus.current = undefined
-        }
     }
     return (
         <div className="activity-day-rows" ref={root} data-virtual-count={count}>
@@ -176,7 +181,7 @@ export function VirtualActivityDayRows({
                                         viewport.scrollTop +
                                             root.current.getBoundingClientRect().top -
                                             viewport.getBoundingClientRect().top -
-                                            80
+                                            filterClearance(viewport)
                                     )
                                 )
                             setFocusedId(null)

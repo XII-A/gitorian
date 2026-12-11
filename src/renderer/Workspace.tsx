@@ -414,8 +414,8 @@ export function Workspace({
                             <div className="ws-activity-label">
                                 <h2>Activity</h2>
                                 <span>
-                                    {items.length} {items.length === 1 ? 'event' : 'events'} · {projectCount}{' '}
-                                    {projectCount === 1 ? 'project' : 'projects'}
+                                    {items.length.toLocaleString('en-US')} {items.length === 1 ? 'event' : 'events'} ·{' '}
+                                    {projectCount.toLocaleString('en-US')} {projectCount === 1 ? 'project' : 'projects'}
                                 </span>
                             </div>
                             <ExpandingSearch
@@ -460,8 +460,8 @@ export function Workspace({
                                     onClick={() => setKind(value)}
                                 >
                                     {value === 'all' ? 'All' : value === 'commit' ? 'Commits' : 'Requests & reviews'}
-                                    <span className="activity-filter-count" data-total={projection.weekCounts[value]}>
-                                        <span>{selection.counts[value]}</span>
+                                    <span className="activity-filter-count">
+                                        <span>{selection.counts[value].toLocaleString('en-US')}</span>
                                     </span>
                                 </Button>
                             ))}

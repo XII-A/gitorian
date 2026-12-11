@@ -677,8 +677,7 @@
 }
 @media (max-width: 767px) {
     .writing-workspace {
-        height: auto;
-        min-height: 100dvh;
+        min-height: 0;
     }
     .ws-topbar {
         display: flex;
@@ -705,7 +704,8 @@
     .ws-frame {
         display: flex;
         flex-direction: column;
-        min-height: 700px;
+        min-height: 0;
+        overflow-y: auto;
     }
     .ws-draft-host {
         order: 0;
@@ -811,9 +811,6 @@
     padding: 0 var(--space-6) var(--space-4);
     flex: none;
 }
-.ws-activity-filters .activity-filter-items {
-    width: fit-content;
-}
 .ws-extra-filters {
     display: flex;
     flex-wrap: wrap;
@@ -833,7 +830,7 @@
 }
 .ws-filter-chip[aria-pressed='true'] {
     color: var(--foreground);
-    background: var(--surface-muted);
+    background: color-mix(in oklab, var(--foreground) 8.5%, transparent);
 }
 .ws-filter-chip > span {
     font-variant-numeric: tabular-nums;
@@ -846,9 +843,8 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    flex: 0 1 auto;
-    min-width: min-content;
-    max-width: 17rem;
+    flex: none;
+    min-width: 0;
 }
 .ws-filter-scope > .project-filter {
     flex: none;
@@ -863,7 +859,7 @@
     min-width: 0;
 }
 .ws-history-label {
-    max-width: 16ch;
+    max-width: 11rem;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -875,10 +871,6 @@
 .ws-history-chip:not([aria-pressed='true']) {
     width: var(--control-height-sm);
     padding-inline: 0;
-}
-.ws-history-chip[aria-pressed='true'] {
-    /* Keep short branch names snug and let longer ones yield before the toolbar scrolls. */
-    min-width: calc-size(max-content, min(size, 8rem));
 }
 .ws-action-notice {
     display: flex;

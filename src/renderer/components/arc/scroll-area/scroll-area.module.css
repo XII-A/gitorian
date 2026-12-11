@@ -159,15 +159,20 @@
 
 /* Visible while scrolling, while the pointer is over the area, and always when asked. Appearing is quick; leaving lingers. */
 .root[data-scrollbars='auto'][data-scrolling] > .track,
+.root[data-scrollbars='scrolling'][data-scrolling] > .track,
 .root[data-dragging] > .track,
 .root[data-scrollbars='always'] > .track {
     opacity: 1;
     pointer-events: auto;
     transition-duration: var(--duration-fast);
 }
+.root[data-scrollbars='scrolling'] > .track[data-axis='y'] {
+    pointer-events: auto;
+}
 
 @media (hover: hover) and (pointer: fine) {
-    .root:hover > .track {
+    .root:not([data-scrollbars='scrolling']):hover > .track,
+    .root[data-scrollbars='scrolling'] > .track[data-axis='y']:hover {
         opacity: 1;
         pointer-events: auto;
         transition-duration: var(--duration-fast);

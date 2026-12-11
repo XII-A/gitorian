@@ -20,9 +20,11 @@ export function useProjectFilter(repositories: Repository[]) {
 
 export function ProjectFilter({
     filter,
+    align = 'start',
     field = false
 }: {
     filter: ReturnType<typeof useProjectFilter>
+    align?: 'start' | 'end'
     field?: boolean
 }) {
     const { ids, options, toggle } = filter
@@ -67,9 +69,9 @@ export function ProjectFilter({
                 searchable
                 searchPlaceholder="Find a project…"
                 panelWidth={280}
-                maxTriggerWidth={144}
-                triggerSizingLabel={allProjects.label}
-                animateTriggerWidth={false}
+                maxTriggerWidth={176}
+                active={ids.length > 0}
+                align={align}
                 title={title}
                 selectedValues={selection}
                 onValueChange={toggle}

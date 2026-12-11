@@ -20,19 +20,8 @@
 .activity-filter-items > * {
     flex: none;
 }
-/* Reserve the width of each weekly total so day and project selections keep the toolbar steady. */
 .activity-filter-count {
-    display: inline-grid;
-    align-items: center;
-    justify-items: end;
-}
-.activity-filter-count::before,
-.activity-filter-count > span {
-    grid-area: 1 / 1;
-}
-.activity-filter-count::before {
-    content: attr(data-total);
-    visibility: hidden;
+    font-variant-numeric: tabular-nums;
 }
 .activity-filter-strip .activity-filter-arrow {
     --focus-outline-offset: -2px;

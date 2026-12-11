@@ -32,6 +32,12 @@
 .root[data-variant='ghost']:not([data-open]) .trigger {
     color: var(--text-secondary);
 }
+.root[data-active-filter][data-variant='ghost']:not([data-open]) .shape {
+    background: color-mix(in oklab, var(--foreground) 8.5%, transparent);
+}
+.root[data-active-filter][data-variant='ghost']:not([data-open]) .trigger {
+    color: var(--foreground);
+}
 .label {
     color: var(--text-secondary);
     font-size: inherit;
@@ -93,8 +99,14 @@
     }
 }
 @media (hover: hover) and (pointer: fine) {
-    .root:not([data-open], [data-disabled]) .shape:hover {
+    .root:not([data-open], [data-disabled], [data-variant='ghost']) .shape:hover {
         background: var(--surface-muted);
+    }
+    .root[data-variant='ghost']:not([data-open], [data-disabled]) .shape:hover {
+        background: color-mix(in oklab, var(--foreground) 5.5%, transparent);
+    }
+    .root[data-active-filter][data-variant='ghost']:not([data-open], [data-disabled]) .shape:hover {
+        background: color-mix(in oklab, var(--foreground) 11%, transparent);
     }
     .root:not([data-open], [data-disabled], [data-variant='ghost']) .shape:hover::after {
         border-color: var(--border-strong);
@@ -162,20 +174,8 @@
     left: auto;
 }
 
-/* One grid cell reserves the widest label; only the live button paints or handles input. */
-.optionSizer,
-.optionSizer + .anchor,
-.optionSizer > span {
-    grid-area: 1 / 1;
-}
-.label ~ .optionSizer,
-.label ~ .optionSizer + .anchor {
-    grid-row: 2;
-}
-.optionSizer {
-    display: grid;
-    visibility: hidden;
-    pointer-events: none;
+.measure:has(> .extraCount) {
+    gap: var(--space-1);
 }
 
 .slot {

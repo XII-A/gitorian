@@ -26,8 +26,8 @@ export interface ScrollAreaProps extends Omit<HTMLAttributes<HTMLDivElement>, 'o
     orientation?: 'vertical' | 'horizontal' | 'both'
     /** Length of the edge fade in px. 0 turns the fades off. */
     fade?: number
-    /** "hover" reveals bars only over the area; "auto" also reveals them during scrolling. */
-    scrollbars?: 'auto' | 'always' | 'hover'
+    /** "hover" reveals bars only over the area; "auto" also reveals them during scrolling; "scrolling" hides them at rest until scroll or track hover. */
+    scrollbars?: 'auto' | 'always' | 'hover' | 'scrolling'
     /** Non-scrolling overlays preserve leading/trailing keyboard order without changing viewport geometry. */
     startOverlay?: ReactNode
     endOverlay?: ReactNode
@@ -149,11 +149,11 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
         if (typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver(() => sync())
         observer.observe(node)
-        Array.from(node.children).forEach((child) => observer.observe(child))
+        Array.from(node.children).forEach((child) => observer.observe(child, { box: 'border-box' }))
         const mutations = new MutationObserver(() => {
             observer.disconnect()
             observer.observe(node)
-            Array.from(node.children).forEach((child) => observer.observe(child))
+            Array.from(node.children).forEach((child) => observer.observe(child, { box: 'border-box' }))
             sync()
         })
         mutations.observe(node, { childList: true })

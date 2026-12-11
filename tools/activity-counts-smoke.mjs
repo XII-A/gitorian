@@ -18,7 +18,9 @@ const git = (...args) => execFileSync('git', args, { cwd: repository, windowsHid
 git('init', '-b', 'main')
 git('config', 'user.name', 'Fixture author')
 git('config', 'user.email', 'fixture@example.com')
+// Both endpoints use the plural caption so its natural text reflow is independent of digit motion.
 git('commit', '--allow-empty', '-m', 'First activity')
+git('commit', '--allow-empty', '-m', 'Second activity')
 dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [repository] })
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 let started = false
@@ -43,13 +45,8 @@ app.on('browser-window-created', (_, window) => {
             await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
                 features: [{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }]
             })
-            await wait(`!!document.querySelector('[aria-label="Open settings"]')`)
-            // Retire onboarding only in this disposable profile. Repository import is fixture setup.
-            await js(`localStorage.setItem('gitorian:onboarding:v1:local', 'dismissed')`)
-            await new Promise((done) => {
-                window.webContents.once('did-finish-load', done)
-                window.webContents.reload()
-            })
+            await wait(`!!document.querySelector('[aria-label="Dismiss setup"]')`)
+            await js(`document.querySelector('[aria-label="Dismiss setup"]').click()`)
             await wait('!!document.querySelector(".hub-filters")')
             record({ setup: await js(`window.journal.invoke({type:'addRepository'})`) })
             await new Promise((done) => {
@@ -58,13 +55,13 @@ app.on('browser-window-created', (_, window) => {
             })
             await wait(`!!document.querySelector('[aria-label="Refresh activity"]')`)
             await js(`document.querySelector('[aria-label="Refresh activity"]').click()`)
-            await wait(`document.querySelectorAll('.hub-activity').length === 1`)
+            await wait(`document.querySelectorAll('.hub-activity').length === 2`)
             await pause(500)
             await js(
                 `window.countLabel = document.querySelector('.hub-filter-chip').firstElementChild.firstElementChild.firstElementChild`
             )
-            record({ action: 'Refresh after adding nine real commits; retain the chip label node' })
-            for (let i = 0; i < 9; i++) git('commit', '--allow-empty', '-m', `Activity ${i + 2}`)
+            record({ action: 'Refresh after adding eight real commits; retain the chip label node' })
+            for (let i = 0; i < 8; i++) git('commit', '--allow-empty', '-m', `Activity ${i + 3}`)
             await js(`(() => {
                 window.summaryLabels=Array.from(document.querySelectorAll('.hub-stats > div > span'));
                 const frames=[];window.__countMotion={frames};

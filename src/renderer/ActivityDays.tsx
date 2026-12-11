@@ -55,8 +55,7 @@ export function ActivityDayFilter({
                 value={value}
                 onValueChange={onValueChange}
                 searchable={false}
-                animateTriggerWidth={false}
-                reserveOptionWidth
+                active={value !== 'all'}
                 align="end"
                 panelWidth={240}
                 title={

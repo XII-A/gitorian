@@ -67,7 +67,7 @@ export async function checkActivityFilterReset() {
             chipWidths: chips.map((chip) => chip.width)
         }
         observations.push(result)
-        if (!sameRow || overflowing !== cues || (width === 760 && overflowing))
+        if (!sameRow || overflowing !== cues || (width >= (phase === 'idle' ? 760 : 840) && overflowing))
             throw new Error(`Filter row failed: ${JSON.stringify(result)}`)
     }
     const picker = () => filters.querySelector('.project-filter [role="combobox"]')
@@ -199,7 +199,7 @@ export async function checkActivityFilterReset() {
             'history dialog closed'
         )
         await pause(500)
-        for (const width of [280, 320, 480, 760]) await checkRow('active-history', width)
+        for (const width of [280, 320, 480, 760, 840]) await checkRow('active-history', width)
         const active = filters.querySelector('.ws-history-chip')
         const nameRetained =
             active.title.includes('feat/offline-queue') &&
@@ -255,35 +255,72 @@ export async function checkActivityFilterReset() {
         frame.style.gridTemplateColumns = originalColumns
     }
 }
-/** Compare the resting chip and the open search field through single, combined and cleared scopes. */
+/** Read the visible portaled face on every frame while live timeline counts change around its anchor. */
 export async function measureProjectPickerSelection() {
     const chip = document.querySelector('.project-filter')
-    chip.scrollIntoView({ block: 'nearest' })
-    chip.querySelector('button[role="combobox"]').click()
+    const trigger = () => chip.querySelector('button[role="combobox"]')
     const popup = () => document.querySelector('.project-chip[data-floating][data-open]')
-    const neighbors = chip
-        .closest('.activity-filter-items')
-        .querySelectorAll('.hub-filter-chip,.ws-filter-chip,.activity-day-filter')
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 500))
-    await settle()
+    const option = (name) => [...popup().querySelectorAll('[role="option"]')].find((row) => row.textContent === name)
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    const close = async () => {
+        popup().querySelector('[aria-label="Close projects"]').click()
+        const deadline = performance.now() + 3000
+        let lastFace
+        while (!trigger()) {
+            lastFace = document.querySelector('.project-chip[data-floating]').firstElementChild.getBoundingClientRect()
+            if (performance.now() > deadline) throw new Error('Project picker did not finish closing')
+            await new Promise(requestAnimationFrame)
+        }
+        const landed = trigger().getBoundingClientRect()
+        if (lastFace && ['left', 'top', 'width', 'height'].some((key) => Math.abs(lastFace[key] - landed[key]) > 1))
+            throw new Error(
+                'The floating project surface moved during handoff: ' + JSON.stringify({ lastFace, landed })
+            )
+    }
+    chip.scrollIntoView({ block: 'nearest' })
+    const idleWidth = trigger().getBoundingClientRect().width
+    trigger().click()
+    await pause(1000)
     const measure = () => {
         const field = popup().querySelector('input').getBoundingClientRect()
-        const box = chip.getBoundingClientRect()
-        const frame = { width: box.width, chipX: box.x, x: field.x, y: field.y, inputWidth: field.width }
-        neighbors.forEach((control, index) => {
-            const bounds = control.getBoundingClientRect()
-            frame[`neighborX${index}`] = bounds.x
-            frame[`neighborWidth${index}`] = bounds.width
-        })
-        return frame
+        const face = popup().firstElementChild.getBoundingClientRect()
+        return {
+            x: field.x,
+            y: field.y,
+            inputWidth: field.width,
+            left: face.left,
+            top: face.top,
+            width: face.width,
+            anchorWidth: chip.querySelector('[data-part="anchor"]').getBoundingClientRect().width
+        }
     }
     const start = measure()
+    const list = popup().querySelector('[role="listbox"]')
+    const chart = document.querySelector('.repository-activity')?.getBoundingClientRect()
+    const optionBox = option('developer-docs').getBoundingClientRect()
+    const face = popup().firstElementChild.getBoundingClientRect()
+    if (
+        !list.contains(
+            document.elementFromPoint(optionBox.x + optionBox.width / 2, optionBox.y + optionBox.height / 2)
+        ) ||
+        face.left < 0 ||
+        face.right > innerWidth ||
+        (chart && chart.left > chip.getBoundingClientRect().left && face.right > chart.left)
+    )
+        throw new Error('The open project picker must be reachable and clear of the repository chart')
+    const font = getComputedStyle(popup().querySelector('button')).fontFamily
     const states = []
     let maxDrift = 0
-    for (const name of ['developer-docs', 'survey-builder', 'developer-docs', 'All projects']) {
-        const option = Array.from(popup().querySelectorAll('[role="option"]')).find((row) => row.textContent === name)
-        option.click()
-        const until = performance.now() + 500
+    for (const name of [
+        'developer-docs',
+        'survey-builder',
+        'developer-docs',
+        'All projects',
+        'developer-docs',
+        'survey-builder'
+    ]) {
+        option(name).click()
+        const until = performance.now() + 350
         do {
             await new Promise(requestAnimationFrame)
             const frame = measure()
@@ -291,11 +328,95 @@ export async function measureProjectPickerSelection() {
         } while (performance.now() < until)
         states.push(measure())
     }
-    popup().querySelector('[aria-label="Close projects"]').click()
-    const deadline = performance.now() + 2500
-    while (!chip.querySelector('button[role="combobox"]')) {
-        if (performance.now() > deadline) throw new Error('Project picker did not finish closing')
-        await new Promise(requestAnimationFrame)
+    await close()
+    const finalWidth = trigger().getBoundingClientRect().width
+    const label = [...trigger().querySelectorAll('span')].find(
+        (n) => !n.children.length && n.textContent === 'developer-docs'
+    )
+    const natural = label && label.scrollWidth <= label.clientWidth && finalWidth > idleWidth && finalWidth <= 176
+    if (
+        !natural ||
+        !trigger().closest('[data-active-filter]') ||
+        !trigger().textContent.includes('+1') ||
+        getComputedStyle(trigger()).fontFamily !== font
+    )
+        throw new Error(
+            'The selected project must return to its natural width, active appearance and original font: ' +
+                JSON.stringify({ finalWidth, idleWidth, label: label?.clientWidth, full: label?.scrollWidth, font })
+        )
+    trigger().click()
+    await pause(450)
+    option('All projects').click()
+    await close()
+    if (trigger().closest('[data-active-filter]')) throw new Error('Clearing projects retained the active appearance')
+    return { idleWidth, start, states, maxDrift, finalWidth }
+}
+
+/** Measure the rendered capsule against the day heading and the unpadded chevron tip. */
+export function measureHubDock() {
+    const dock = document.querySelector('.hub-filter-dock')
+    const box = (selector) => dock.querySelector(selector).getBoundingClientRect()
+    const column = dock.getBoundingClientRect()
+    const glass = box('.hub-filter-glass')
+    const types = box('.hub-filter-types')
+    const scope = box('.hub-filter-scope')
+    const timeline = dock.closest('.hub-timeline')
+    const day = timeline.querySelector('.hub-day-date strong').getBoundingClientRect()
+    const tip = timeline.querySelector('svg.activity-row-chevron path').getBoundingClientRect()
+    return {
+        leftGap: glass.left - day.left,
+        rightGap: tip.right - glass.right,
+        width: glass.width,
+        columnWidth: column.width,
+        x: glass.left - column.left,
+        typesX: types.left - column.left,
+        scopeX: scope.left - column.left,
+        start: types.left - glass.left,
+        end: glass.right - scope.right,
+        gap: scope.left - types.right
     }
-    return { start, states, maxDrift, finalWidth: chip.getBoundingClientRect().width }
+}
+
+/** Follow the type highlight in track coordinates while the filtered timeline changes height. */
+export async function checkTypeHighlight() {
+    await document.fonts.ready
+    const track = document.querySelector('.hub-filter-types')
+    const highlight = track.querySelector('.hub-filter-highlight')
+    const buttons = track.querySelectorAll('button')
+    const x = () => highlight.getBoundingClientRect().left - track.getBoundingClientRect().left
+    const observations = []
+    for (const index of [1, 2, 0]) {
+        const start = x()
+        const button = buttons[index]
+        button.click()
+        const frames = []
+        const deadline = performance.now() + 900
+        do {
+            await new Promise(requestAnimationFrame)
+            frames.push(x())
+        } while (performance.now() < deadline)
+        const target = button.getBoundingClientRect().left - track.getBoundingClientRect().left
+        const between = frames.filter(
+            (value) => value > Math.min(start, target) + 1 && value < Math.max(start, target) - 1
+        )
+        if (
+            Math.abs(frames.at(-1) - target) > 1 ||
+            new Set(between).size < 2 ||
+            Math.abs(highlight.getBoundingClientRect().width - button.getBoundingClientRect().width) > 1
+        )
+            throw new Error(
+                'Type highlight missed its button: ' +
+                    JSON.stringify({
+                        index,
+                        start,
+                        target,
+                        end: frames.at(-1),
+                        between: between.length,
+                        highlightWidth: highlight.getBoundingClientRect().width,
+                        buttonWidth: button.getBoundingClientRect().width
+                    })
+            )
+        observations.push({ start, target, frames })
+    }
+    return observations
 }

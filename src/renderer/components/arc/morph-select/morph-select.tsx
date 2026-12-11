@@ -1,6 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+    createContext,
+    useContext,
+    useCallback,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore
+} from 'react'
 import { createPortal } from 'react-dom'
 import type {
     CSSProperties,
@@ -16,6 +27,9 @@ import styles from './morph-select.module.css'
 import { ScrollArea } from '../scroll-area/scroll-area'
 import { Tooltip } from '../tooltip/tooltip'
 import { optionRows, useOptionWindow } from '../use-option-window'
+
+/** A clipped toolbar can reveal the final anchor without moving focus or scrolling its page. */
+export const MorphSelectRevealContext = createContext<((anchor: HTMLElement) => void) | undefined>(undefined)
 
 export interface MorphSelectOption {
     value: string
@@ -89,12 +103,8 @@ export interface MorphSelectProps {
     title?: string
     /** Bounds long resting labels to the toolbar space, independent of the open panel width. */
     maxTriggerWidth?: number
-    /** Measure this label in the trigger's own font and padding to keep the same footprint across selections. */
-    triggerSizingLabel?: string
-    /** Reserve toolbar space for the widest option while the button hugs its current label. */
-    reserveOptionWidth?: boolean
-    /** Keep toolbar layout stable while the floating picker still morphs. */
-    animateTriggerWidth?: boolean
+    /** Emphasize an applied filter on a closed ghost trigger. */
+    active?: boolean
     /** Let the morph escape a clipped toolbar while keeping its closed trigger in the normal tab order. */
     portal?: boolean
 }
@@ -216,11 +226,10 @@ export function MorphSelect({
     renderTree,
     title,
     maxTriggerWidth,
-    triggerSizingLabel,
-    reserveOptionWidth = false,
-    animateTriggerWidth = true,
+    active: activeFilter = false,
     portal = false
 }: MorphSelectProps) {
+    const revealAnchor = useContext(MorphSelectRevealContext)
     const reduced = useReducedFlag()
     const uid = useId()
     const labelId = `${uid}-label`,
@@ -297,13 +306,20 @@ export function MorphSelect({
     const sizes = useRef({ trigger: 0, lid: 0, listW: 0, listH: 0 })
     const portalX = useMotionValue(0),
         portalY = useMotionValue(0)
-    const layerTransform = useTransform(() => {
+    const portalTransform = useCallback(() => {
         const height = shapeH.get()
         if (typeof height !== 'number' || !floating) return 'none'
         const top = position.top + portalY.get()
-        const shift = Math.min(Math.max(0, top - 8), Math.max(0, height - (position.viewportHeight - top - 8)))
+        const shift =
+            selectedValues && open
+                ? 0
+                : Math.min(Math.max(0, top - 8), Math.max(0, height - (position.viewportHeight - top - 8)))
         return `translate3d(${portalX.get()}px, ${portalY.get() - shift}px, 0)`
-    })
+    }, [shapeH, floating, position, portalX, portalY, selectedValues, open])
+    const layerTransform = useTransform(portalTransform)
+    const multiPortal = portal && selectedValues !== undefined
+    const lockedWidth = useRef<number | null>(null)
+    const openTop = useRef<number | null>(null)
     const live = useRef({ open: false, reduced: false, measured: false })
     useLayoutEffect(() => {
         live.current.reduced = reduced
@@ -315,10 +331,10 @@ export function MorphSelect({
             if (!trigger || !lid) return
             const isOpen = live.current.open
             const next = isOpen
-                ? { w: Math.max(trigger, listW), h: lid + listH, r: OPEN_RADIUS }
+                ? { w: Math.max(lockedWidth.current ?? trigger, listW), h: lid + listH, r: OPEN_RADIUS }
                 : { w: trigger, h: lid, r: lid / 2 }
             if (!animated || live.current.reduced || !live.current.measured) {
-                anchorW.jump(trigger)
+                anchorW.jump(lockedWidth.current ?? trigger)
                 shapeW.jump(next.w)
                 shapeH.jump(next.h)
                 radius.jump(next.r)
@@ -330,13 +346,14 @@ export function MorphSelect({
             const lastH = typeof shapeH.get() === 'number' ? (shapeH.get() as number) : next.h
             const lastAnchor = typeof anchorW.get() === 'number' ? (anchorW.get() as number) : trigger
             const transition = next.w * next.h >= lastW * lastH ? GROW : SHRINK
-            if (animateTriggerWidth) animate(anchorW, trigger, trigger < lastAnchor ? NARROW : WIDTH)
-            else anchorW.jump(trigger)
+            if (lockedWidth.current !== null) anchorW.jump(lockedWidth.current)
+            else if (portalRef.current && !isOpen) anchorW.jump(trigger)
+            else animate(anchorW, trigger, trigger < lastAnchor ? NARROW : WIDTH)
             animate(shapeW, next.w, isOpen ? transition : next.w < lastW ? NARROW : WIDTH)
             animate(shapeH, next.h, transition)
             animate(radius, next.r, transition)
         },
-        [anchorW, radius, shapeH, shapeW, animateTriggerWidth, portal]
+        [anchorW, radius, shapeH, shapeW, portal]
     )
 
     useLayoutEffect(() => {
@@ -376,16 +393,21 @@ export function MorphSelect({
         // The portal leaves the workspace's font scope. Keep its visible text in
         // the same font as the inline measurement, including during the handoff.
         if (rootRef.current) setPortalFontFamily(getComputedStyle(rootRef.current).fontFamily)
-        const width = Math.min(panelWidth, window.innerWidth - 32)
+        const width = Math.max(rect.width, Math.min(panelWidth, window.innerWidth - 32))
         const edge = rect.left + width > window.innerWidth - 8 ? 'end' : rect.right - width < 8 ? 'start' : align
+        const panelLeft = Math.max(
+            8,
+            Math.min(edge === 'end' ? rect.right - width : rect.left, window.innerWidth - 8 - width)
+        )
+        const left = edge === 'end' ? panelLeft + width - rect.width : panelLeft
         setPosition((previous) =>
-            previous.left === rect.left &&
+            previous.left === left &&
             previous.top === rect.top &&
             previous.width === rect.width &&
             previous.viewportHeight === window.innerHeight &&
             previous.align === edge
                 ? previous
-                : { left: rect.left, top: rect.top, width: rect.width, viewportHeight: window.innerHeight, align: edge }
+                : { left, top: rect.top, width: rect.width, viewportHeight: window.innerHeight, align: edge }
         )
     }, [align, panelWidth])
     useLayoutEffect(() => {
@@ -400,16 +422,28 @@ export function MorphSelect({
         let revealed = false
         let lastLeft = NaN,
             lastTop = NaN
-        const followAnchor = () => {
+        const syncAnchor = () => {
             const anchor = anchorRef.current
             if (!anchor) return
             // Reveal the final-sized chip while its floating face is still visible. Otherwise
             // focus restoration can scroll the toolbar only after the portal disappears.
+            if (live.current.open && multiPortal) {
+                const rect = anchor.getBoundingClientRect()
+                if (rect.top !== openTop.current) {
+                    openTop.current = rect.top
+                    const openHeight = sizes.current.lid + (listFaceRef.current?.offsetHeight ?? 0)
+                    const shift = Math.min(
+                        Math.max(0, rect.top - 8),
+                        Math.max(0, rect.top + openHeight + 8 - position.viewportHeight)
+                    )
+                    portalY.jump(rect.top - position.top - shift)
+                }
+                return
+            }
             if (live.current.open) revealed = false
-            if (!live.current.open && returnFocus.current && !revealed) {
+            if (!live.current.open && !revealed) {
                 revealed = true
-                anchor.focus({ preventScroll: true })
-                triggerRef.current?.focus({ preventScroll: true })
+                revealAnchor?.(anchor)
             }
             const rect = anchor.getBoundingClientRect()
             const left = position.align === 'end' ? rect.right - position.width : rect.left
@@ -426,6 +460,9 @@ export function MorphSelect({
                 lastLeft = left
                 lastTop = rect.top
             }
+        }
+        const followAnchor = () => {
+            syncAnchor()
             // Width, height and position can settle on different frames, especially after
             // a search or a longer selection. Reopening simply retargets these same values.
             if (
@@ -439,12 +476,53 @@ export function MorphSelect({
             frame = requestAnimationFrame(followAnchor)
         }
         frame = requestAnimationFrame(followAnchor)
-        window.addEventListener('resize', positionPortal)
+        const ancestors: HTMLElement[] = []
+        for (let node = anchorRef.current?.parentElement; node; node = node.parentElement) {
+            if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflow)) ancestors.push(node)
+        }
+        const onScroll = () => {
+            if (!live.current.open) return
+            syncAnchor()
+            // Motion schedules its render for another frame. Native scrolling has already moved the anchor.
+            if (portalRef.current) portalRef.current.style.transform = portalTransform()
+        }
+        const onResize = () => {
+            if (live.current.open && anchorRef.current) revealAnchor?.(anchorRef.current)
+            portalX.jump(0)
+            positionPortal()
+        }
+        for (const node of ancestors) node.addEventListener('scroll', onScroll, { passive: true })
+        window.addEventListener('resize', onResize)
+        const strip = anchorRef.current?.closest('.activity-filter-viewport')
+        let previousWidth = strip?.clientWidth
+        const resize = new ResizeObserver(() => {
+            if (strip && strip.clientWidth !== previousWidth) {
+                previousWidth = strip.clientWidth
+                onResize()
+            }
+        })
+        if (strip) resize.observe(strip)
         return () => {
             cancelAnimationFrame(frame)
-            window.removeEventListener('resize', positionPortal)
+            resize.disconnect()
+            for (const node of ancestors) node.removeEventListener('scroll', onScroll)
+            window.removeEventListener('resize', onResize)
         }
-    }, [floating, positionPortal, position, portalX, portalY, anchorW, shapeW, shapeH, radius])
+    }, [
+        floating,
+        open,
+        multiPortal,
+        revealAnchor,
+        positionPortal,
+        portalTransform,
+        position,
+        portalX,
+        portalY,
+        anchorW,
+        shapeW,
+        shapeH,
+        radius
+    ])
 
     useLayoutEffect(() => {
         if (live.current.open === open) return
@@ -463,6 +541,15 @@ export function MorphSelect({
         }
         place(true)
     }, [open, place])
+
+    useLayoutEffect(() => {
+        if (!multiPortal || !open) return
+        const top = anchorRef.current?.getBoundingClientRect().top ?? position.top
+        openTop.current = top
+        const height = sizes.current.lid + (listFaceRef.current?.offsetHeight ?? 0)
+        const shift = Math.min(Math.max(0, top - 8), Math.max(0, top + height + 8 - position.viewportHeight))
+        portalY.jump(top - position.top - shift)
+    }, [multiPortal, open, position, portalY])
 
     /* The highlight glides between options on its own spring and fades when nothing is active. */
     const hy = useMotionValue(0),
@@ -517,7 +604,12 @@ export function MorphSelect({
         pendingFocus.current = canSearch ? 'input' : 'trigger'
         setAnnouncement('')
         returnFocus.current = false
-        if (portal && !floating) {
+        if (multiPortal) {
+            const width = anchorRef.current?.getBoundingClientRect().width ?? sizes.current.trigger
+            lockedWidth.current = width
+            anchorW.jump(width)
+        }
+        if (portal && (!floating || multiPortal)) {
             portalX.jump(0)
             portalY.jump(0)
             positionPortal()
@@ -527,6 +619,8 @@ export function MorphSelect({
     }
 
     const close = useCallback((restoreFocus: boolean) => {
+        lockedWidth.current = null
+        openTop.current = null
         returnFocus.current = restoreFocus
         typeahead.current.buffer = ''
         if (restoreFocus) pendingFocus.current = 'trigger'
@@ -1108,8 +1202,10 @@ export function MorphSelect({
             className={[styles.root, className].filter(Boolean).join(' ')}
             style={rootStyle}
             data-open={open || undefined}
+            data-portaled={floating || undefined}
             data-align={align}
             data-disabled={disabled || undefined}
+            data-active-filter={activeFilter || undefined}
             data-variant={variant}
             data-size={size}
             onBlur={onBlur}
@@ -1123,13 +1219,6 @@ export function MorphSelect({
                 </span>
             )}
 
-            {reserveOptionWidth && (
-                <span className={`${styles.trigger} ${styles.optionSizer}`} aria-hidden="true">
-                    {all.map((option) => (
-                        <span key={option.value}>{option.shortLabel ?? option.label}</span>
-                    ))}
-                </span>
-            )}
             <motion.div
                 ref={anchorRef}
                 className={styles.anchor}
@@ -1139,7 +1228,7 @@ export function MorphSelect({
             >
                 {/* Use the same typography and padding for the hidden measurement and the visible trigger. */}
                 <span ref={measureRef} className={`${styles.trigger} ${styles.measure}`} aria-hidden="true">
-                    {triggerSizingLabel ?? renderValue(selectedOption)}
+                    {renderValue(selectedOption)}
                 </span>
 
                 {floating
@@ -1150,6 +1239,7 @@ export function MorphSelect({
                               className={[styles.root, className].filter(Boolean).join(' ')}
                               data-open={open || undefined}
                               data-align={position.align}
+                              data-active-filter={activeFilter || undefined}
                               data-variant={variant}
                               data-size={size}
                               data-ready=""
@@ -1157,7 +1247,7 @@ export function MorphSelect({
                                   {
                                       ...rootStyle,
                                       fontFamily: portalFontFamily,
-                                      '--ms-trigger-w': `${sizes.current.trigger}px`,
+                                      '--ms-trigger-w': `${lockedWidth.current ?? sizes.current.trigger}px`,
                                       '--ms-list-max': `${Math.min(maxListHeight, Math.max(48, position.viewportHeight - sizes.current.lid - 24))}px`,
                                       position: 'fixed',
                                       left: position.left,

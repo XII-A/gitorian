@@ -124,7 +124,7 @@ app.on('browser-window-created', (_, window) => {
                     // Animated counters expose their settled value through an accessible text span.
                     await pause(800)
                     const counts = await js(
-                        `Array.from(document.querySelectorAll('${selector}')).map(n=>Number((n.querySelector('[data-variant="inline"] > span:not([aria-hidden])') ?? n).textContent.match(/\\d+/)?.[0]))`
+                        `Array.from(document.querySelectorAll('${selector}')).map(n=>Number((n.querySelector('[data-variant="inline"] > span:not([aria-hidden])') ?? n).textContent.replaceAll(',', '').match(/\\d+/)?.[0]))`
                     )
                     assert.deepEqual(counts, expected, `${surface}: chip counts follow the selected day`)
                     record(`${surface}: day-filter chip counts`, counts)
@@ -309,6 +309,9 @@ app.on('browser-window-created', (_, window) => {
                     'Collapse must have intermediate heights and reverse to full height'
                 )
                 await chooseDay(6)
+                await wait(
+                    `!!document.querySelector('.activity-day-filter [data-active-filter] button[role="combobox"]')`
+                )
                 await assertCounts([7, 7, 0])
                 assert.equal(await js(`document.querySelectorAll('${group}').length`), 1)
                 assert.equal(await js(`document.querySelectorAll('${rows}').length`), 7)
@@ -316,6 +319,9 @@ app.on('browser-window-created', (_, window) => {
                 if (surface === 'hub')
                     assert.equal(await js(`document.querySelector('.hub-stats').textContent`), beforeSummary)
                 await chooseDay('all')
+                await wait(
+                    `!!document.querySelector('.activity-day-filter button[role="combobox"]') && !document.querySelector('.activity-day-filter [data-active-filter]')`
+                )
                 await assertCounts([132, 132, 0])
                 assert.equal(
                     await js(
