@@ -4,7 +4,7 @@ export function WorkspaceIcon({
     name,
     ...props
 }: SVGProps<SVGSVGElement> & {
-    name: 'back' | 'commit' | 'change-request' | 'branch' | 'popout' | 'close' | 'book' | 'focus' | 'refresh' | 'check'
+    name: 'back' | 'commit' | 'change-request' | 'popout' | 'close' | 'book' | 'focus' | 'refresh' | 'check'
 }) {
     const paths = {
         back: <path d="m14 5-7 7 7 7M7 12h14" />,
@@ -20,14 +20,6 @@ export function WorkspaceIcon({
                 <circle cx="6" cy="19" r="2" />
                 <circle cx="18" cy="19" r="2" />
                 <path d="M6 7v10m12 0v-6c0-4-6-4-6-4m3-3-3 3 3 3" />
-            </>
-        ),
-        branch: (
-            <>
-                <circle cx="6" cy="5" r="2" />
-                <circle cx="6" cy="19" r="2" />
-                <circle cx="18" cy="5" r="2" />
-                <path d="M6 7v10m12-10c0 7-12 3-12 9" />
             </>
         ),
         popout: (

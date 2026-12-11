@@ -101,7 +101,7 @@ function JournalApp() {
                     setError('')
                 } else if (commandSurfaceVisible.current && currentReply.current) {
                     // These surfaces own their recovery. Polling must not replay notifications.
-                    if (!['state', 'details', 'history'].includes(command.type)) {
+                    if (command.type !== 'state' && command.type !== 'details') {
                         const refresh = command.type === 'refresh'
                         toast({
                             id: `journal-command:${command.type}`,

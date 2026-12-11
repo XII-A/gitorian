@@ -3,7 +3,7 @@ import type { JournalFailure } from './journal-errors'
 import { randomUUID } from 'node:crypto'
 import { basename, relative } from 'node:path'
 import { Context, Effect, Layer, type Scope } from 'effect'
-import { commits, inspectRepository, git } from './git'
+import { inspectRepository } from './git'
 import { JournalPublishing } from './journal-publishing'
 import { ActivityAcquisition } from './activity-acquisition'
 import { ActivityRecords } from './activity-records'
@@ -58,13 +58,6 @@ function makeJournal() {
         let importStopped = false
         const suspensions = new Set<symbol>()
         const importsSuspended = () => suspensions.size > 0
-        const findRepository = (id: string) =>
-            Effect.suspend(() => {
-                const repository = store.config.repositories.find((item) => item.id === id)
-                return repository
-                    ? Effect.succeed(repository)
-                    : Effect.fail(new JournalError('Repository is no longer available'))
-            })
         const findActivity = (id: string) =>
             local(async () => {
                 const activity = await store.activity(id)
@@ -378,49 +371,6 @@ function makeJournal() {
                     case 'stopWork':
                         yield* stopWork(command.source, command.repositoryId)
                         break
-                    case 'history': {
-                        const repository = yield* findRepository(command.repositoryId)
-                        const remoteNames = (yield* local(() => git(repository.path, ['remote'])))
-                            .trim()
-                            .split('\n')
-                            .filter(Boolean)
-                        const remotePrefix = remoteNames.find((name) => command.branch.startsWith(`${name}/`))
-                        const branchName = remotePrefix ? command.branch.slice(remotePrefix.length + 1) : command.branch
-                        const linked = (yield* local(() => store.activities(repository.id, 'change-request'))).find(
-                            (a) => a.branches.includes(branchName)
-                        )
-                        const target = linked?.base
-                        const remoteTarget = target
-                            ? repository.branches.find((name) =>
-                                  remoteNames.some((remote) => name === `${remote}/${target}`)
-                              )
-                            : undefined
-                        const base = target
-                            ? repository.branches.includes(target)
-                                ? target
-                                : (remoteTarget ?? target)
-                            : (repository.branchBases[command.branch] ??
-                              repository.branchBases[branchName] ??
-                              repository.base)
-                        const items = yield* local(() =>
-                            commits(repository, command.branch, command.view, base, command.since)
-                        )
-                        yield* local(() => store.applyAcquisitionBatch({ activities: items }, generation))
-                        const authors = (Array.isArray(command.author) ? command.author : [command.author])
-                            .map((a) => a.trim().toLowerCase())
-                            .filter(Boolean)
-                        return yield* reply({
-                            activityIds: items
-                                .filter(
-                                    (item) =>
-                                        (!authors.length ||
-                                            authors.some((a) => item.author.toLowerCase().includes(a))) &&
-                                        (!command.since || item.date.slice(0, 10) >= command.since)
-                                )
-                                .map((item) => item.id),
-                            message: `Comparison: ${base}`
-                        })
-                    }
                     case 'details':
                         return yield* reply(
                             yield* records.details(command.activityId, command.content !== 'files', command.cachedOnly)

@@ -36,8 +36,7 @@ export function projectOptions(repositories: Repository[]) {
             name,
             label: qualifier ? `${qualifier} / ${name}` : name,
             path,
-            description: qualifier ? path : undefined,
-            branches: repo.branches
+            description: qualifier ? path : undefined
         }
     })
 }
