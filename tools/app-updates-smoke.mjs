@@ -342,9 +342,28 @@ app.on('browser-window-created', (_, window) => {
                 'Continuous typing crosses a durable autosave checkpoint during download'
             )
             await wait(`!!document.querySelector('[aria-label="Update ready"]')`)
-            await wait(`document.body.innerText.includes('Gitorian 0.1.5 is ready')`)
+            const readyToast = `Array.from(document.querySelectorAll('.journal-notifications li')).find(item=>item.textContent.includes('Gitorian 0.1.5 is ready'))`
+            const readyDescription = 'Saves your draft and restarts.'
+            await wait(`(${readyToast})?.textContent.includes(${JSON.stringify(readyDescription)})`)
             assert(await js(`document.activeElement===window.__editor`), 'Ready toast does not steal writing focus')
             await shot('05-update-ready-toast')
+            const toastLayout = `(()=>{
+                const toast = ${readyToast};
+                const description = Array.from(toast.querySelectorAll('span')).find(node=>node.textContent===${JSON.stringify(readyDescription)} && !node.children.length);
+                const range = document.createRange();
+                range.selectNodeContents(description);
+                const lines = Array.from(range.getClientRects());
+                const buttons = Array.from(toast.querySelectorAll('button'), button=>button.getBoundingClientRect());
+                const card = toast.getBoundingClientRect();
+                const fits = [card, ...lines, ...buttons].every(rect=>rect.width>0 && rect.height>0 && rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight)
+                    && [...lines, ...buttons].every(rect=>rect.left>=card.left && rect.right<=card.right && rect.top>=card.top && rect.bottom<=card.bottom);
+                return {fits, descriptionLines:lines.length, actionBelow:buttons[0].top>=lines.at(-1).bottom};
+            })()`
+            const desktopToast = await js(toastLayout)
+            assert(
+                desktopToast.fits && desktopToast.descriptionLines === 1 && !desktopToast.actionBelow,
+                'Ready toast has a one-line explanation and an inline action on desktop'
+            )
             assert(
                 await js(
                     `(()=>{const b=document.querySelector('[aria-label="Update ready"]');return !b.textContent.trim() && !!b.querySelector('svg') && !!b.querySelector('.app-update-dot') && b.scrollWidth<=b.clientWidth+1})()`
@@ -371,6 +390,40 @@ app.on('browser-window-created', (_, window) => {
                 'Writing remains responsive under the throttled real download'
             )
             assert(handoffs.length === 0, 'Download completion never launches the installer')
+            window.setMinimumSize(0, 0)
+            window.setContentSize(320, 780)
+            await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+                features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+            })
+            await wait(
+                `innerWidth===320 && matchMedia('(prefers-reduced-motion: reduce)').matches && (${toastLayout}).actionBelow`
+            )
+            await shot('05-narrow-update-ready-toast')
+            const narrowToast = await js(toastLayout)
+            assert(
+                narrowToast.fits && narrowToast.descriptionLines === 1,
+                'Ready toast keeps its single-line explanation and both controls visible at 320px with reduced motion'
+            )
+            window.setContentSize(640, 780)
+            window.webContents.setZoomFactor(2)
+            await wait(`innerWidth===320 && (${toastLayout}).fits && (${toastLayout}).actionBelow`)
+            record({ assertion: 'Ready toast copy and both controls fit at 200% zoom', passed: true })
+            window.webContents.focus()
+            window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'T', modifiers: ['alt'] })
+            window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'T', modifiers: ['alt'] })
+            await wait(`document.activeElement===(${readyToast}).querySelector('button')`)
+            const focusVisible = `document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle==='solid'`
+            assert(await js(focusVisible), 'Alt+T focuses the update toast action with a visible outline')
+            window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' })
+            window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' })
+            await wait(`document.activeElement===(${readyToast}).querySelector('[aria-label="Dismiss notification"]')`)
+            assert(await js(focusVisible), 'Tab reaches the toast dismiss button with a visible outline')
+            await js(`window.__editor.focus()`)
+            window.webContents.setZoomFactor(1)
+            window.setContentSize(1280, 900)
+            await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+                features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }]
+            })
             await click('[aria-label="Update ready"]')
             await shot('06-update-popover')
             await escape()
@@ -454,7 +507,6 @@ app.on('browser-window-created', (_, window) => {
                 )),
                 'Renderer reload preserves header access without repeating the ready toast'
             )
-            window.setMinimumSize(0, 0)
             window.setContentSize(390, 780)
             await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
                 features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
