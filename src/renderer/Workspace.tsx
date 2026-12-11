@@ -31,7 +31,7 @@ import { ExpandingSearch } from './components/arc/expanding-search/expanding-sea
 import { ActivityChart } from './ActivityChart'
 import { WorkspaceActivityList } from './WorkspaceActivityList'
 import { ActivityDayFilter, useActivityDays } from './ActivityDays'
-import { ProjectFilter } from './ProjectFilter'
+import { ProjectFilter, useProjectFilter } from './ProjectFilter'
 import { hasCachedDetails } from './activity-cache'
 import { Breadcrumb } from './components/arc/breadcrumb/breadcrumb'
 import { HeaderAtmosphere } from './HeaderAtmosphere'
@@ -82,15 +82,33 @@ export function Workspace({
     }, [week, initialWeek])
     const breadcrumb = useRef<HTMLDivElement>(null)
     useWindowHoverExclusion(breadcrumb)
-    const [project, setProject] = useState('all')
-    const [branch, setBranch] = useState('all')
+    const projectFilter = useProjectFilter(state.repositories)
+    const { ids: projects, options: projectOptions, clear: clearProjects } = projectFilter
+    const [branchKey, setBranchKey] = useState('')
+    const branchOptions = useMemo(
+        () =>
+            projectOptions
+                .filter((option) => projects.includes(option.value))
+                .flatMap((project) =>
+                    project.branches.map((name) => ({
+                        value: JSON.stringify([project.value, name]),
+                        label: name,
+                        group: projects.length > 1 ? project.label : undefined,
+                        branch: { repositoryId: project.value, name }
+                    }))
+                ),
+        [projectOptions, projects]
+    )
+    const branchOption = branchOptions.find((option) => option.value === branchKey)
+    const branch = branchOption?.branch
+    if (branchKey && !branch) setBranchKey('')
     const [kind, setKind] = useState('all')
     const [authors, setAuthors] = useState<string[]>([])
     const activityViewport = useRef<HTMLDivElement>(null)
     useLayoutEffect(() => {
         // A new result set starts at the top before paint. Background refreshes keep their position.
         activityViewport.current?.scrollTo({ top: 0, behavior: 'instant' })
-    }, [week, project, branch, kind, authors, dayFilter.day])
+    }, [week, projects, branchKey, kind, authors, dayFilter.day])
     const [searchExpanded, setSearchExpanded] = useState(false)
     const [inspectionTab, setInspectionTab] = useState<InspectorTab>('details')
     const [publishTarget, setPublishTarget] = useState<HTMLElement | null>(null)
@@ -155,6 +173,7 @@ export function Workspace({
     }, [initialActivity, state.activities, inspect, dayFilter, projection, state.settings.timezone])
     const selected = state.activities.find((item) => item.id === selectedId)
     const items = projection.items
+    const projectCount = useMemo(() => new Set(items.map((item) => item.repositoryId)).size, [items])
     const searchItems = useMemo(
         () =>
             searchExpanded
@@ -170,8 +189,8 @@ export function Workspace({
         [searchExpanded, items, state.repositories, state.settings.timezone]
     )
     const selection = useMemo(
-        () => projection.select({ project, day: dayFilter.day, branch, kind, authors }),
-        [projection, project, dayFilter.day, branch, kind, authors]
+        () => projection.select({ projects, day: dayFilter.day, branch, kind, authors }),
+        [projection, projects, dayFilter.day, branch, kind, authors]
     )
     const currentWeek = weekOf(new Date(), state.settings)
     const cite = useCallback(
@@ -252,20 +271,20 @@ export function Workspace({
     const loadingWeek = useWeekHistory(state, run, week)
     const emptyActivityAction = useCallback(() => {
         dayFilter.setDay('all')
-        setProject('all')
-        setBranch('all')
+        clearProjects()
+        setBranchKey('')
         setKind('all')
         setAuthors([])
         if (!items.length) void refresh()
-    }, [items.length, refresh, dayFilter])
+    }, [items.length, refresh, dayFilter, clearProjects])
     const browse = async () => {
-        if (project === 'all' || branch === 'all') return
+        if (!branch) return
         setHistoryBusy(true)
         setHistoryError('')
         const result = await run({
             type: 'history',
-            repositoryId: project,
-            branch,
+            repositoryId: branch.repositoryId,
+            branch: branch.name,
             view: historyMode === 'history' ? 'history' : 'introduced',
             author: authors,
             since: week
@@ -274,6 +293,13 @@ export function Workspace({
         setHistoryBusy(false)
         if (result) setHistoryOpen(false)
     }
+    const historyActive = !!branch || authors.length > 0
+    const historyLabel = branchOption?.group ? `${branchOption.group} / ${branchOption.label}` : branch?.name
+    const historyAction = historyLabel
+        ? `Clear ${historyLabel} history filters`
+        : historyActive
+          ? 'Clear branch history filters'
+          : 'Browse branch history'
     const inspector =
         selected && detached !== selected.id ? (
             <WorkspaceInspector
@@ -388,8 +414,8 @@ export function Workspace({
                             <div className="ws-activity-label">
                                 <h2>Activity</h2>
                                 <span>
-                                    {items.length} events · {new Set(items.map((item) => item.repositoryId)).size}{' '}
-                                    projects
+                                    {items.length.toLocaleString('en-US')} {items.length === 1 ? 'event' : 'events'} ·{' '}
+                                    {projectCount.toLocaleString('en-US')} {projectCount === 1 ? 'project' : 'projects'}
                                 </span>
                             </div>
                             <ExpandingSearch
@@ -434,19 +460,14 @@ export function Workspace({
                                     onClick={() => setKind(value)}
                                 >
                                     {value === 'all' ? 'All' : value === 'commit' ? 'Commits' : 'Requests & reviews'}
-                                    <span>{selection.counts[value]}</span>
+                                    <span className="activity-filter-count">
+                                        <span>{selection.counts[value].toLocaleString('en-US')}</span>
+                                    </span>
                                 </Button>
                             ))}
                             <ActivityDayFilter week={week} value={dayFilter.day} onValueChange={dayFilter.setDay} />
                             <div className="ws-filter-scope">
-                                <ProjectFilter
-                                    repositories={state.repositories}
-                                    value={project}
-                                    onValueChange={(value) => {
-                                        setProject(value)
-                                        setBranch('all')
-                                    }}
-                                />
+                                <ProjectFilter filter={projectFilter} />
                                 <Button
                                     variant="ghost"
                                     size="sm"
@@ -455,9 +476,8 @@ export function Workspace({
                                     contentLayout="stack"
                                     ref={historyButton}
                                     onClick={() => {
-                                        if (branch !== 'all' || authors.length > 0) {
-                                            setProject('all')
-                                            setBranch('all')
+                                        if (historyActive) {
+                                            setBranchKey('')
                                             setAuthors([])
                                             setHistoryMode('introduced')
                                             setHistoryError('')
@@ -466,27 +486,15 @@ export function Workspace({
                                             setHistoryOpen(true)
                                         }
                                     }}
-                                    aria-label={
-                                        branch !== 'all' || authors.length > 0
-                                            ? branch !== 'all'
-                                                ? `Clear ${branch} history filters`
-                                                : 'Clear branch history filters'
-                                            : 'Browse branch history'
-                                    }
-                                    title={
-                                        branch !== 'all' || authors.length > 0
-                                            ? branch !== 'all'
-                                                ? `Clear ${branch} history filters`
-                                                : 'Clear branch history filters'
-                                            : 'Browse branch history'
-                                    }
-                                    aria-pressed={branch !== 'all' || authors.length > 0}
+                                    aria-label={historyAction}
+                                    title={historyAction}
+                                    aria-pressed={historyActive}
                                 >
                                     <span className="ws-history-content">
-                                        {branch !== 'all' || authors.length > 0 ? (
+                                        {historyActive ? (
                                             <>
                                                 <span className="ws-history-label">
-                                                    {branch !== 'all' ? branch : 'History filters'}
+                                                    {branch?.name ?? 'History filters'}
                                                 </span>
                                                 <ClearHistoryIcon />
                                             </>
@@ -656,33 +664,16 @@ export function Workspace({
                         }}
                     >
                         <ScrollArea className="ws-dialog-fields" label="Branch history filters" fade={16}>
-                            <Combobox
-                                label="Project"
-                                placeholder="Choose a project"
-                                emptyMessage="No projects found"
-                                value={project === 'all' ? '' : project}
-                                onValueChange={(value) => {
-                                    setProject(value || 'all')
-                                    setBranch('all')
-                                }}
-                                options={state.repositories
-                                    .filter((repo) => !repo.removed)
-                                    .map((repo) => ({ value: repo.id, label: repo.name, keywords: [repo.path] }))}
-                            />
+                            <ProjectFilter filter={projectFilter} field />
                             <Combobox
                                 label="Branch"
                                 placeholder="Choose a branch"
                                 emptyMessage="No branches found. Refresh activity to update branches."
-                                disabled={project === 'all'}
-                                description={project === 'all' ? 'Choose a project first.' : undefined}
-                                value={branch === 'all' ? '' : branch}
-                                onValueChange={(value) => setBranch(value || 'all')}
-                                options={(state.repositories.find((repo) => repo.id === project)?.branches ?? []).map(
-                                    (name) => ({
-                                        value: name,
-                                        label: name
-                                    })
-                                )}
+                                disabled={!projects.length}
+                                description={!projects.length ? 'Choose a project first.' : undefined}
+                                value={branchKey}
+                                onValueChange={setBranchKey}
+                                options={branchOptions}
                             />
                             <SegmentedControl
                                 label="Branch view"
@@ -706,11 +697,7 @@ export function Workspace({
                                     {historyError}
                                 </Alert>
                             )}
-                            <Button
-                                loading={historyBusy}
-                                disabled={project === 'all' || branch === 'all'}
-                                onClick={browse}
-                            >
+                            <Button loading={historyBusy} disabled={!branch} onClick={browse}>
                                 Load branch history
                             </Button>
                         </ScrollArea>

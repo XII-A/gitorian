@@ -20,6 +20,9 @@
 .activity-filter-items > * {
     flex: none;
 }
+.activity-filter-count {
+    font-variant-numeric: tabular-nums;
+}
 .activity-filter-strip .activity-filter-arrow {
     --focus-outline-offset: -2px;
     pointer-events: auto;

@@ -1,4 +1,5 @@
 .tooltip {
+    overflow-wrap: anywhere;
     --tooltip-y: 3px;
     z-index: 90;
     max-width: 15rem;

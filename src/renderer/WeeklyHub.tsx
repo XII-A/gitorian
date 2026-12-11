@@ -23,7 +23,16 @@ import {
     RefreshCw,
     Settings
 } from 'lucide-react'
-import { AnimatePresence, motion, stagger, useIsPresent, usePresenceData } from 'motion/react'
+import {
+    AnimatePresence,
+    animate,
+    motion,
+    stagger,
+    useMotionValue,
+    useTransform,
+    useIsPresent,
+    usePresenceData
+} from 'motion/react'
 import type { Variants } from 'motion/react'
 import { motionTokens } from './components/arc/motion-tokens'
 import { Popover, PopoverContent, PopoverTrigger } from './components/arc/popover/popover'
@@ -35,7 +44,8 @@ import type { Activity, Command, Reply, State } from '../shared/model'
 import { Button } from './components/arc/button/button'
 import { AnimatedCounter } from './components/arc/animated-counter/animated-counter'
 import { DateRangePicker } from './components/arc/date-range-picker/date-range-picker'
-import { ProjectFilter } from './ProjectFilter'
+import { ProjectFilter, useProjectFilter } from './ProjectFilter'
+import { ActivityFilterStrip } from './ActivityFilterStrip'
 import { WeeklyLineMetric } from './ChangeStatistics'
 import { ActivityChart } from './ActivityChart'
 import { ActivityRow } from './ActivityRow'
@@ -84,41 +94,196 @@ function SetupPanel({ children, reduced }: { children: ReactNode; reduced: boole
     )
 }
 
-/** Observe the original flow position, never the moving sticky surface. */
-function HubFilterDock({ children }: { children: ReactNode }) {
+const dockInset = 5
+
+function HubFilterDock({
+    types,
+    scope,
+    activeType,
+    reduced
+}: {
+    types: ReactNode
+    scope: ReactNode
+    activeType: string
+    reduced: boolean
+}) {
     const sentinel = useRef<HTMLDivElement>(null)
     const dock = useRef<HTMLElement>(null)
+    const typesRef = useRef<HTMLDivElement>(null)
+    const scopeRef = useRef<HTMLDivElement>(null)
     const [stuck, setStuck] = useState(false)
-    useEffect(() => {
+    const progress = useMotionValue(0)
+    const freeSpace = useMotionValue(0)
+    const fullWidth = useMotionValue(0)
+    const compactWidth = useMotionValue(0)
+    const visualSpan = useMotionValue(0)
+    const inlineInset = useMotionValue(dockInset)
+    const glassWidth = useTransform(() => {
+        const width = fullWidth.get()
+        const contraction = progress.get() * Math.max(0, width - compactWidth.get())
+        return freeSpace.get() > 0 ? width - contraction : width
+    })
+    const glassX = useTransform(() => {
+        const targetX = Math.max(0, (visualSpan.get() - compactWidth.get()) / 2)
+        const x = progress.get() * targetX
+        return freeSpace.get() > 0 ? x : 0
+    })
+    const typesX = useTransform(() => progress.get() * inlineInset.get() + glassX.get())
+    const scopeX = useTransform(() => typesX.get() + (1 - progress.get()) * freeSpace.get())
+    const [highlight, setHighlight] = useState<{ x: number; y: number; width: number; height: number }>()
+
+    useLayoutEffect(() => {
+        const surface = dock.current
+        const types = typesRef.current
+        const scope = scopeRef.current
+        const viewport = surface?.closest('.hub-scroll')?.firstElementChild
+        if (!surface || !types || !scope || !(viewport instanceof HTMLElement)) return
+        const timeline = surface.closest('.hub-timeline')
+        let targetWidth = -1
+        const measure = () => {
+            const { left, width } = surface.getBoundingClientRect()
+            // The SVG box includes padding. The path ends at the visible chevron tip.
+            const tip = timeline?.querySelector('.activity-row-chevron path')
+            const span = tip ? tip.getBoundingClientRect().right - left : width - 27
+            visualSpan.set(Math.max(0, Math.min(width, span)))
+            const gap = parseFloat(getComputedStyle(types.parentElement!).columnGap)
+            const content = types.getBoundingClientRect().width + gap + scope.getBoundingClientRect().width
+            // When the controls just fit, share the spare pixels between the two caps.
+            const inset = content > width ? dockInset : Math.min(dockInset, (width - content) / 2)
+            inlineInset.set(inset)
+            surface.style.setProperty('--hub-overflow-padding', `${content > width ? 2 * dockInset : 0}px`)
+            freeSpace.set(Math.max(0, width - content))
+            fullWidth.set(width)
+            const next = Math.min(width, content + 2 * dockInset)
+            if (next !== targetWidth) {
+                if (
+                    targetWidth >= 0 &&
+                    progress.get() > 0 &&
+                    !reduced &&
+                    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                )
+                    animate(compactWidth, next, motionTokens.spring.smooth)
+                else compactWidth.jump(next)
+                targetWidth = next
+            }
+            const top = parseFloat(getComputedStyle(surface).top)
+            viewport.style.setProperty('--hub-filter-height', `${surface.offsetHeight + dockInset + top}px`)
+            const button = types.querySelector<HTMLElement>('[aria-pressed="true"]')
+            if (button) {
+                const x = button.offsetLeft,
+                    y = button.offsetTop,
+                    w = button.offsetWidth,
+                    h = button.offsetHeight
+                setHighlight((previous) =>
+                    previous?.x === x && previous.y === y && previous.width === w && previous.height === h
+                        ? previous
+                        : { x, y, width: w, height: h }
+                )
+            }
+        }
+        measure()
+        const resize = new ResizeObserver(measure)
+        if (timeline) resize.observe(timeline)
+        for (const element of [surface, types, scope, ...types.querySelectorAll('button')]) resize.observe(element)
+        return () => {
+            resize.disconnect()
+            viewport.style.removeProperty('--hub-filter-height')
+        }
+    }, [activeType, freeSpace, fullWidth, compactWidth, inlineInset, progress, reduced, visualSpan])
+
+    useLayoutEffect(() => {
         const marker = sentinel.current
         const surface = dock.current
         const viewport = marker?.closest('.hub-scroll')?.firstElementChild
         if (!marker || !surface || !viewport) return
         const inset = parseFloat(getComputedStyle(surface).top)
+        let pinned = marker.getBoundingClientRect().top <= viewport.getBoundingClientRect().top + inset
+        const sync = () => {
+            setStuck(pinned)
+            // Keep the horizontal layout still while the picker is open.
+            if (surface.querySelector('[data-open]')) {
+                progress.stop()
+                return
+            }
+            const target = Number(pinned)
+            if (reduced || window.matchMedia('(prefers-reduced-motion: reduce)').matches) progress.jump(target)
+            else animate(progress, target, motionTokens.spring.smooth)
+        }
+        const update = (next: boolean) => {
+            if (next === pinned) return
+            pinned = next
+            sync()
+        }
         const observer = new IntersectionObserver(
-            ([entry]) => {
-                if (entry) setStuck(entry.boundingClientRect.top <= (entry.rootBounds?.top ?? 0))
-            },
+            ([entry]) => update(entry.boundingClientRect.top <= (entry.rootBounds?.top ?? 0)),
             { root: viewport, rootMargin: `-${inset}px 0px 0px 0px`, threshold: [0, 1] }
         )
+        // A jump can skip the entire intersection root. The sentinel is then outside on
+        // both frames, so IntersectionObserver alone has no threshold crossing to report.
+        let previousScroll = viewport.scrollTop
+        const checkJump = () => {
+            const current = viewport.scrollTop
+            if (Math.abs(current - previousScroll) >= viewport.clientHeight - inset - 1)
+                update(marker.getBoundingClientRect().top <= viewport.getBoundingClientRect().top + inset)
+            previousScroll = current
+        }
+        sync()
+        viewport.addEventListener('scroll', checkJump, { passive: true })
+        const picker = new MutationObserver(sync)
+        picker.observe(surface, { subtree: true, attributes: true, attributeFilter: ['data-open'] })
         observer.observe(marker)
-        // Day headings pin immediately below this header, including when its controls wrap.
-        const timeline = surface.closest<HTMLElement>('.hub-timeline')
-        const resize = new ResizeObserver(() => {
-            timeline?.style.setProperty('--hub-filter-height', `${surface.offsetHeight}px`)
-        })
-        resize.observe(surface)
         return () => {
             observer.disconnect()
-            resize.disconnect()
-            timeline?.style.removeProperty('--hub-filter-height')
+            picker.disconnect()
+            viewport.removeEventListener('scroll', checkJump)
+            progress.stop()
         }
-    }, [])
+    }, [progress, reduced])
+
     return (
         <>
             <div ref={sentinel} className="hub-filter-sentinel" aria-hidden="true" />
-            <header ref={dock} className="hub-filter-dock hub-filters" data-stuck={stuck || undefined}>
-                {children}
+            <header
+                ref={dock}
+                className="hub-filter-dock hub-filters"
+                data-stuck={stuck || undefined}
+                style={{ '--hub-dock-inset': `${dockInset}px` } as React.CSSProperties}
+            >
+                <motion.div className="hub-filter-glass" aria-hidden="true" style={{ width: glassWidth, x: glassX }} />
+                <ActivityFilterStrip className="hub-filter-row" scrollbars="scrolling">
+                    <motion.div
+                        ref={typesRef}
+                        className="hub-filter-group hub-filter-types"
+                        role="group"
+                        aria-label="Activity type"
+                        style={{ x: typesX }}
+                    >
+                        {highlight && (
+                            <motion.span
+                                aria-hidden="true"
+                                className="hub-filter-highlight"
+                                initial={false}
+                                animate={{
+                                    x: highlight.x,
+                                    y: highlight.y,
+                                    width: highlight.width,
+                                    height: highlight.height
+                                }}
+                                transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
+                            />
+                        )}
+                        {types}
+                    </motion.div>
+                    <motion.div
+                        ref={scopeRef}
+                        className="hub-filter-group hub-filter-scope"
+                        role="group"
+                        aria-label="Day and project"
+                        style={{ x: scopeX }}
+                    >
+                        {scope}
+                    </motion.div>
+                </ActivityFilterStrip>
             </header>
         </>
     )
@@ -217,7 +382,8 @@ export function WeeklyHub({
     const openEntry = () => (entry.readerId ? history.current?.openEntry(entry.readerId) : onWrite(start))
     const end = offsetDay(start, 6)
     const dayFilter = useActivityDays(start)
-    const [project, setProject] = useState('all')
+    const projectFilter = useProjectFilter(state.repositories)
+    const projects = projectFilter.ids
     const [tab, setTab] = useState<'all' | 'commit' | 'change-request'>('all')
     const detailDialog = useRef<HubActivityDialogHandle>(null)
     const { refresh, refreshLabel, refreshing: busy } = useActivityRefresh(run, start, end, state.settings.timezone)
@@ -246,8 +412,8 @@ export function WeeklyHub({
     }, [items, state.settings.timezone])
     const repositoryCount = repositorySummary.entries.length
     const selection = useMemo(
-        () => projection.select({ project, day: dayFilter.day, kind: tab }),
-        [projection, project, dayFilter.day, tab]
+        () => projection.select({ projects, day: dayFilter.day, kind: tab }),
+        [projection, projects, dayFilter.day, tab]
     )
     const dayGroups = selection.groups
     const period = `${formatDate(start)} – ${formatDate(end, { month: 'short', day: 'numeric', year: 'numeric' })}`
@@ -264,28 +430,32 @@ export function WeeklyHub({
         />
     )
     const filters = (
-        <HubFilterDock>
-            <div className="hub-filter-group hub-filter-types" role="group" aria-label="Activity type">
-                {(['all', 'commit', 'change-request'] as const).map((value) => (
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="hub-filter-chip"
-                        animateContent={false}
-                        key={value}
-                        aria-pressed={tab === value}
-                        onClick={() => setTab(value)}
-                    >
-                        {value === 'all' ? 'All activity' : value === 'commit' ? 'Commits' : 'Requests & reviews'}
+        <HubFilterDock
+            activeType={tab}
+            reduced={reduced}
+            types={(['all', 'commit', 'change-request'] as const).map((value) => (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    className="hub-filter-chip"
+                    animateContent={false}
+                    key={value}
+                    aria-pressed={tab === value}
+                    onClick={() => setTab(value)}
+                >
+                    {value === 'all' ? 'All activity' : value === 'commit' ? 'Commits' : 'Requests & reviews'}
+                    <span className="activity-filter-count">
                         <AnimatedCounter variant="inline" value={selection.counts[value]} />
-                    </Button>
-                ))}
-            </div>
-            <div className="hub-filter-group hub-filter-scope" role="group" aria-label="Day and project">
-                <ActivityDayFilter week={start} value={dayFilter.day} onValueChange={dayFilter.setDay} />
-                <ProjectFilter repositories={repositories} value={project} onValueChange={setProject} />
-            </div>
-        </HubFilterDock>
+                    </span>
+                </Button>
+            ))}
+            scope={
+                <>
+                    <ActivityDayFilter week={start} value={dayFilter.day} onValueChange={dayFilter.setDay} />
+                    <ProjectFilter filter={projectFilter} align="end" />
+                </>
+            }
+        />
     )
     const empty = (
         <div className="hub-empty">
@@ -316,7 +486,7 @@ export function WeeklyHub({
                     items.length
                         ? (() => {
                               setTab('all')
-                              setProject('all')
+                              projectFilter.clear()
                               dayFilter.setDay('all')
                           })()
                         : state.repositories.some((repo) => !repo.removed)
@@ -371,7 +541,7 @@ export function WeeklyHub({
         </div>
     )
     return (
-        <ScrollArea className="hub-scroll" label="Weekly overview" fade={0}>
+        <ScrollArea className="hub-scroll" label="Weekly overview" scrollbars="scrolling" fade={0}>
             <main className="weekly-hub hub-thread">
                 <a className="hub-skip" href="#hub-content">
                     Skip to weekly overview
@@ -588,8 +758,8 @@ export function WeeklyHub({
                                             <aside>
                                                 <RepositoryActivity
                                                     onHighlightChange={highlightRepository}
-                                                    project={project}
-                                                    onProjectChange={setProject}
+                                                    projects={projects}
+                                                    onProjectToggle={projectFilter.toggle}
                                                     summary={repositorySummary}
                                                     hasRepositories={state.repositories.some((repo) => !repo.removed)}
                                                 />

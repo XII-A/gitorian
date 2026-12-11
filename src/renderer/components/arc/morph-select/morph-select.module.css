@@ -32,6 +32,12 @@
 .root[data-variant='ghost']:not([data-open]) .trigger {
     color: var(--text-secondary);
 }
+.root[data-active-filter][data-variant='ghost']:not([data-open]) .shape {
+    background: color-mix(in oklab, var(--foreground) 8.5%, transparent);
+}
+.root[data-active-filter][data-variant='ghost']:not([data-open]) .trigger {
+    color: var(--foreground);
+}
 .label {
     color: var(--text-secondary);
     font-size: inherit;
@@ -81,10 +87,13 @@
    Opening removes the delay, so a close can reverse immediately. */
 .root[data-floating]:not([data-open]) .shape {
     transition-duration: var(--duration-fast);
-    transition-delay: var(--duration-standard);
+    transition-delay: var(--ms-close-delay, var(--duration-standard));
 }
 .root[data-floating]:not([data-open]) .shape::after {
-    transition-delay: var(--duration-standard);
+    transition-delay: var(--ms-close-delay, var(--duration-standard));
+}
+.root[data-scroll-closing] {
+    --ms-close-delay: 0s;
 }
 @media (prefers-reduced-motion: reduce) {
     .root[data-floating]:not([data-open]) .shape,
@@ -93,8 +102,14 @@
     }
 }
 @media (hover: hover) and (pointer: fine) {
-    .root:not([data-open], [data-disabled]) .shape:hover {
+    .root:not([data-open], [data-disabled], [data-variant='ghost']) .shape:hover {
         background: var(--surface-muted);
+    }
+    .root[data-variant='ghost']:not([data-open], [data-disabled]) .shape:hover {
+        background: color-mix(in oklab, var(--foreground) 5.5%, transparent);
+    }
+    .root[data-active-filter][data-variant='ghost']:not([data-open], [data-disabled]) .shape:hover {
+        background: color-mix(in oklab, var(--foreground) 11%, transparent);
     }
     .root:not([data-open], [data-disabled], [data-variant='ghost']) .shape:hover::after {
         border-color: var(--border-strong);
@@ -162,6 +177,10 @@
     left: auto;
 }
 
+.measure:has(> .extraCount) {
+    gap: var(--space-1);
+}
+
 .slot {
     position: relative;
     display: block;
@@ -181,11 +200,19 @@
     gap: var(--space-2);
     min-width: 0;
 }
+.layer:has(> .extraCount) {
+    gap: var(--space-1);
+}
 .valueText {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.extraCount {
+    flex: none;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
 }
 .placeholder {
     color: var(--text-muted);
@@ -326,6 +353,7 @@
 .options {
     position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
 }
 .highlight {
@@ -340,6 +368,7 @@
 
 .group {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
 }
 .group + .group {

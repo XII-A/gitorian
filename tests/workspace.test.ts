@@ -10,7 +10,7 @@ const filterWorkspaceActivity = (state: State, start: string, filters: ActivityF
 
 describe('weekly activity and sample references', () => {
     const state = sampleState('2026-10-05')
-    const filters = { project: 'all', branch: 'all', kind: 'all', search: '' }
+    const filters = { kind: 'all', search: '' }
     it('shares project/day counts and groups while branch, author and kind narrow only the rows', () => {
         const base = state.activities[0]
         const scoped = {
@@ -18,20 +18,36 @@ describe('weekly activity and sample references', () => {
             settings: { ...state.settings, timezone: 'America/New_York' },
             activities: [
                 { ...base, id: 'commit', date: '2026-10-06T02:00:00Z', author: 'Alice', branches: ['topic'] },
-                { ...base, id: 'review', kind: 'review' as const, date: '2026-10-06T03:00:00Z' },
+                {
+                    ...base,
+                    id: 'review',
+                    repositoryId: 'sample-repo-1',
+                    kind: 'review' as const,
+                    date: '2026-10-06T03:00:00Z'
+                },
+                { ...base, id: 'other-project', repositoryId: 'sample-repo-2', date: '2026-10-06T02:00:00Z' },
+                {
+                    ...base,
+                    id: 'same-branch',
+                    repositoryId: 'sample-repo-1',
+                    date: '2026-10-06T02:00:00Z',
+                    author: 'Alice',
+                    branches: ['topic']
+                },
                 { ...base, id: 'tomorrow', date: '2026-10-06T05:00:00Z' },
                 { ...base, id: 'previous', date: '2026-10-06T02:00:00Z', previousSource: true }
             ]
         }
         const projection = projectActivityRange(scoped, '2026-10-05', '2026-10-11')
         const result = projection.select({
-            project: base.repositoryId,
+            projects: [base.repositoryId, 'sample-repo-1'],
             day: '2026-10-05',
             kind: 'commit',
-            branch: 'topic',
+            branch: { repositoryId: base.repositoryId, name: 'topic' },
             authors: ['ALICE']
         })
-        expect(result.counts).toEqual({ all: 2, commit: 1, 'change-request': 1 })
+        expect(result.counts).toEqual({ all: 3, commit: 2, 'change-request': 1 })
+        expect(projection.weekCounts).toEqual({ all: 5, commit: 4, 'change-request': 1 })
         expect(result.items.map((item) => item.id)).toEqual(['commit'])
         expect(result.groups.map(([day, items]) => [day, items.map((item) => item.id)])).toEqual([
             ['2026-10-05', ['commit']]
@@ -63,8 +79,8 @@ describe('weekly activity and sample references', () => {
         expect(filterWorkspaceActivity(state, '2026-10-12', filters)).toHaveLength(0)
         const found = filterWorkspaceActivity(state, '2026-10-05', {
             ...filters,
-            project: 'sample-repo-0',
-            branch: 'feat/offline-queue',
+            projects: ['sample-repo-0'],
+            branch: { repositoryId: 'sample-repo-0', name: 'feat/offline-queue' },
             kind: 'commit',
             search: 'backoff'
         })
@@ -83,7 +99,11 @@ describe('weekly activity and sample references', () => {
                 author: index === 0 ? 'Alice@example.com' : 'bob@example.com'
             }))
         }
-        const selected = { ...filters, project: 'sample-repo-0', branch: 'feat/offline-queue' }
+        const selected = {
+            ...filters,
+            projects: ['sample-repo-0'],
+            branch: { repositoryId: 'sample-repo-0', name: 'feat/offline-queue' }
+        }
         expect(
             filterWorkspaceActivity(authored, '2026-10-05', { ...selected, authors: ['ALICE'] }).map((item) => item.id)
         ).toEqual(['sample:2026-10-05:0'])

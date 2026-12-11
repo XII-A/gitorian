@@ -4,14 +4,14 @@ import type { RepositorySummary } from './repository-markers'
 import './repository-activity.css'
 
 export function RepositoryActivity({
-    project,
-    onProjectChange,
+    projects,
+    onProjectToggle,
     summary,
     hasRepositories,
     onHighlightChange
 }: {
-    project: string
-    onProjectChange: (key: string) => void
+    projects: string[]
+    onProjectToggle: (key: string) => void
     summary: RepositorySummary
     hasRepositories: boolean
     onHighlightChange?: (key: string | null) => void
@@ -37,8 +37,8 @@ export function RepositoryActivity({
                 <div className="repository-chart">
                     <WaffleChart
                         data={data}
-                        activeKey={project === 'all' ? null : project}
-                        onActiveChange={(key) => onProjectChange(key ?? 'all')}
+                        activeKeys={projects}
+                        onToggleKey={onProjectToggle}
                         isSelectable={(key) => summary.byId.has(key)}
                         onPreviewChange={onHighlightChange}
                         fillOrder="rows"

@@ -28,11 +28,7 @@
 @media (min-width: 781px) {
     .repository-activity {
         position: sticky;
-        /* Center the heading row against the sticky filter strip, including its padding. */
-        top: min(
-            calc(var(--space-3) + var(--hub-dock-inset)),
-            calc(100dvh - var(--repository-height, 0px) - var(--space-3))
-        );
+        top: min(var(--space-3), calc(100dvh - var(--repository-height, 0px) - var(--space-3)));
     }
 }
 @media (max-width: 780px) {

@@ -1,6 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+    createContext,
+    useContext,
+    useCallback,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore
+} from 'react'
 import { createPortal } from 'react-dom'
 import type {
     CSSProperties,
@@ -8,16 +19,24 @@ import type {
     KeyboardEvent as ReactKeyboardEvent,
     ReactNode
 } from 'react'
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
-import type { MotionStyle, Transition, Variants } from 'motion/react'
+import { AnimatePresence, animate, cancelFrame, frame, motion, useMotionValue, useReducedMotion } from 'motion/react'
+import type { Transition, Variants } from 'motion/react'
 import { Check, ChevronDown, Search, X } from 'lucide-react'
 import { motionTokens } from '../motion-tokens'
 import styles from './morph-select.module.css'
 import { ScrollArea } from '../scroll-area/scroll-area'
+import { Tooltip } from '../tooltip/tooltip'
+import { optionRows, useOptionWindow } from '../use-option-window'
+
+/** A clipped toolbar can reveal the final anchor without moving focus or scrolling its page. */
+export const MorphSelectRevealContext = createContext<((anchor: HTMLElement) => void) | undefined>(undefined)
 
 export interface MorphSelectOption {
     value: string
     label: string
+    /** Compact text for the trigger. The list and type-ahead use the full label. */
+    shortLabel?: string
+    description?: string
     /** A 20px mark shown before the label, in the list and in the trigger. An avatar or a plain icon. */
     icon?: ReactNode
     /** Short trailing detail such as an offset or a count. Rendered with tabular numerals. */
@@ -57,6 +76,8 @@ export interface MorphSelectProps {
     hideLabel?: boolean
     items: MorphSelectItem[]
     value?: string | null
+    /** Controlled multi-select. Each pick calls onValueChange with the toggled option and keeps search open. */
+    selectedValues?: readonly string[]
     defaultValue?: string | null
     onValueChange?: (value: string, option: MorphSelectOption) => void
     placeholder?: string
@@ -82,8 +103,8 @@ export interface MorphSelectProps {
     title?: string
     /** Bounds long resting labels to the toolbar space, independent of the open panel width. */
     maxTriggerWidth?: number
-    /** Keep toolbar layout stable while the floating picker still morphs. */
-    animateTriggerWidth?: boolean
+    /** Emphasize an applied filter on a closed ghost trigger. */
+    active?: boolean
     /** Let the morph escape a clipped toolbar while keeping its closed trigger in the normal tab order. */
     portal?: boolean
 }
@@ -188,6 +209,7 @@ export function MorphSelect({
     hideLabel = false,
     items,
     value,
+    selectedValues,
     defaultValue = null,
     onValueChange,
     placeholder = 'Select',
@@ -204,9 +226,10 @@ export function MorphSelect({
     renderTree,
     title,
     maxTriggerWidth,
-    animateTriggerWidth = true,
+    active: activeFilter = false,
     portal = false
 }: MorphSelectProps) {
+    const revealAnchor = useContext(MorphSelectRevealContext)
     const reduced = useReducedFlag()
     const uid = useId()
     const labelId = `${uid}-label`,
@@ -232,15 +255,18 @@ export function MorphSelect({
     const canSearch = searchable === 'auto' ? all.length > 8 : searchable
 
     const [inner, setInner] = useState<string | null>(defaultValue)
-    const selected = value !== undefined ? value : inner
+    const selected = selectedValues ? (selectedValues[0] ?? null) : value !== undefined ? value : inner
     const selectedOption = selected === null ? undefined : all.find((option) => option.value === selected)
 
     const [open, setOpen] = useState(false)
     const [floating, setFloating] = useState(false)
+    const [scrollClosing, setScrollClosing] = useState(false)
+    const scrollOrigins = useRef(new Map<HTMLElement, { start: number; top: number; height: number }>())
     const [portalFontFamily, setPortalFontFamily] = useState<string>()
     const [position, setPosition] = useState({ left: 0, top: 0, width: 0, viewportHeight: 0, align })
     const [query, setQuery] = useState('')
     const [active, setActive] = useState<string | null>(null)
+    const [keyboardHighlight, setKeyboardHighlight] = useState(false)
     const [change, setChange] = useState<Change>({ key: 0, value: null, dir: 1, fly: null })
 
     const needle = query.trim().toLowerCase()
@@ -263,6 +289,16 @@ export function MorphSelect({
     const current =
         active !== null && enabled.some((option) => option.value === active) ? active : (enabled[0]?.value ?? null)
     const resultCount = visibleSections.reduce((sum, section) => sum + section.options.length, 0)
+    const showRows = !selectedValues || open || floating
+    const flatOptions = visibleSections.length === 1 && !visibleSections[0].label ? visibleSections[0].options : []
+    const windowRows = useOptionWindow(
+        scrollRef,
+        selectedValues && showRows ? flatOptions.length : 0,
+        current === null ? -1 : flatOptions.findIndex((option) => option.value === current),
+        2,
+        maxListHeight
+    )
+    const selectedSet = useMemo(() => selectedValues && new Set(selectedValues), [selectedValues])
 
     /* The shape: one surface whose width, height, and corners spring between the trigger and the open list. */
     const anchorW = useMotionValue<number | string>('auto')
@@ -272,13 +308,8 @@ export function MorphSelect({
     const sizes = useRef({ trigger: 0, lid: 0, listW: 0, listH: 0 })
     const portalX = useMotionValue(0),
         portalY = useMotionValue(0)
-    const layerTransform = useTransform(() => {
-        const height = shapeH.get()
-        if (typeof height !== 'number' || !floating) return 'none'
-        const top = position.top + portalY.get()
-        const shift = Math.min(Math.max(0, top - 8), Math.max(0, height - (position.viewportHeight - top - 8)))
-        return `translate3d(${portalX.get()}px, ${portalY.get() - shift}px, 0)`
-    })
+    const multiPortal = portal && selectedValues !== undefined
+    const lockedWidth = useRef<number | null>(null)
     const live = useRef({ open: false, reduced: false, measured: false })
     useLayoutEffect(() => {
         live.current.reduced = reduced
@@ -290,10 +321,10 @@ export function MorphSelect({
             if (!trigger || !lid) return
             const isOpen = live.current.open
             const next = isOpen
-                ? { w: Math.max(trigger, listW), h: lid + listH, r: OPEN_RADIUS }
+                ? { w: Math.max(lockedWidth.current ?? trigger, listW), h: lid + listH, r: OPEN_RADIUS }
                 : { w: trigger, h: lid, r: lid / 2 }
             if (!animated || live.current.reduced || !live.current.measured) {
-                anchorW.jump(trigger)
+                anchorW.jump(lockedWidth.current ?? trigger)
                 shapeW.jump(next.w)
                 shapeH.jump(next.h)
                 radius.jump(next.r)
@@ -305,13 +336,14 @@ export function MorphSelect({
             const lastH = typeof shapeH.get() === 'number' ? (shapeH.get() as number) : next.h
             const lastAnchor = typeof anchorW.get() === 'number' ? (anchorW.get() as number) : trigger
             const transition = next.w * next.h >= lastW * lastH ? GROW : SHRINK
-            if (animateTriggerWidth) animate(anchorW, trigger, trigger < lastAnchor ? NARROW : WIDTH)
-            else anchorW.jump(trigger)
+            if (lockedWidth.current !== null) anchorW.jump(lockedWidth.current)
+            else if (portalRef.current && !isOpen) anchorW.jump(trigger)
+            else animate(anchorW, trigger, trigger < lastAnchor ? NARROW : WIDTH)
             animate(shapeW, next.w, isOpen ? transition : next.w < lastW ? NARROW : WIDTH)
             animate(shapeH, next.h, transition)
             animate(radius, next.r, transition)
         },
-        [anchorW, radius, shapeH, shapeW, animateTriggerWidth, portal]
+        [anchorW, radius, shapeH, shapeW, portal]
     )
 
     useLayoutEffect(() => {
@@ -345,82 +377,39 @@ export function MorphSelect({
         return () => observer.disconnect()
     }, [place, selectedOption?.label, floating])
 
+    const pendingFocus = useRef<'trigger' | 'input' | null>(null)
+    const typeahead = useRef({ buffer: '', at: 0 })
+    const close = useCallback((restoreFocus: boolean) => {
+        lockedWidth.current = null
+        returnFocus.current = restoreFocus
+        typeahead.current.buffer = ''
+        if (restoreFocus) pendingFocus.current = 'trigger'
+        setOpen(false)
+    }, [])
+
     const positionPortal = useCallback(() => {
         const rect = anchorRef.current?.getBoundingClientRect()
         if (!rect) return
         // The portal leaves the workspace's font scope. Keep its visible text in
         // the same font as the inline measurement, including during the handoff.
         if (rootRef.current) setPortalFontFamily(getComputedStyle(rootRef.current).fontFamily)
-        const width = Math.min(panelWidth, window.innerWidth - 32)
+        const width = Math.max(rect.width, Math.min(panelWidth, window.innerWidth - 32))
         const edge = rect.left + width > window.innerWidth - 8 ? 'end' : rect.right - width < 8 ? 'start' : align
+        const panelLeft = Math.max(
+            8,
+            Math.min(edge === 'end' ? rect.right - width : rect.left, window.innerWidth - 8 - width)
+        )
+        const left = edge === 'end' ? panelLeft + width - rect.width : panelLeft
         setPosition((previous) =>
-            previous.left === rect.left &&
+            previous.left === left &&
             previous.top === rect.top &&
             previous.width === rect.width &&
             previous.viewportHeight === window.innerHeight &&
             previous.align === edge
                 ? previous
-                : { left: rect.left, top: rect.top, width: rect.width, viewportHeight: window.innerHeight, align: edge }
+                : { left, top: rect.top, width: rect.width, viewportHeight: window.innerHeight, align: edge }
         )
     }, [align, panelWidth])
-    useLayoutEffect(() => {
-        if (!floating) {
-            if (returnFocus.current) {
-                returnFocus.current = false
-                triggerRef.current?.focus({ preventScroll: true })
-            }
-            return
-        }
-        let frame = 0
-        let revealed = false
-        let lastLeft = NaN,
-            lastTop = NaN
-        const followAnchor = () => {
-            const anchor = anchorRef.current
-            if (!anchor) return
-            // Reveal the final-sized chip while its floating face is still visible. Otherwise
-            // focus restoration can scroll the toolbar only after the portal disappears.
-            if (live.current.open) revealed = false
-            if (!live.current.open && returnFocus.current && !revealed) {
-                revealed = true
-                anchor.focus({ preventScroll: true })
-                triggerRef.current?.focus({ preventScroll: true })
-            }
-            const rect = anchor.getBoundingClientRect()
-            const left = position.align === 'end' ? rect.right - position.width : rect.left
-            if (left !== lastLeft || rect.top !== lastTop) {
-                const x = left - position.left,
-                    y = rect.top - position.top
-                if (live.current.open || live.current.reduced) {
-                    portalX.jump(x)
-                    portalY.jump(y)
-                } else {
-                    animate(portalX, x, SHRINK)
-                    animate(portalY, y, SHRINK)
-                }
-                lastLeft = left
-                lastTop = rect.top
-            }
-            // Width, height and position can settle on different frames, especially after
-            // a search or a longer selection. Reopening simply retargets these same values.
-            if (
-                !live.current.open &&
-                ![anchorW, shapeW, shapeH, radius, portalX, portalY].some((value) => value.isAnimating()) &&
-                !shapeRef.current?.getAnimations().some((animation) => animation.playState === 'running')
-            ) {
-                setFloating(false)
-                return
-            }
-            frame = requestAnimationFrame(followAnchor)
-        }
-        frame = requestAnimationFrame(followAnchor)
-        window.addEventListener('resize', positionPortal)
-        return () => {
-            cancelAnimationFrame(frame)
-            window.removeEventListener('resize', positionPortal)
-        }
-    }, [floating, positionPortal, position, portalX, portalY, anchorW, shapeW, shapeH, radius])
-
     useLayoutEffect(() => {
         if (live.current.open === open) return
         live.current.open = open
@@ -438,6 +427,139 @@ export function MorphSelect({
         }
         place(true)
     }, [open, place])
+
+    useLayoutEffect(() => {
+        if (!floating) {
+            if (returnFocus.current) {
+                returnFocus.current = false
+                triggerRef.current?.focus({ preventScroll: true })
+            }
+            return
+        }
+        const layer = portalRef.current
+        const anchor = anchorRef.current
+        if (!layer || !anchor) return
+        let openTop: number | undefined
+        let revealOnClose = !open
+        const syncAnchor = () => {
+            const rect = anchor.getBoundingClientRect()
+            let shift = 0
+            if (open && multiPortal) {
+                // Search and option toggles keep the fitted horizontal edge fixed for this session.
+                if (rect.top !== openTop) {
+                    openTop = rect.top
+                    const height = sizes.current.lid + (listFaceRef.current?.offsetHeight ?? 0)
+                    const fit = Math.min(
+                        Math.max(0, rect.top - 8),
+                        Math.max(0, rect.top + height + 8 - position.viewportHeight)
+                    )
+                    portalY.jump(rect.top - position.top - fit)
+                }
+            } else {
+                const left = position.align === 'end' ? rect.right - position.width : rect.left
+                portalX.jump(left - position.left)
+                portalY.jump(rect.top - position.top)
+                const height = shapeH.get()
+                if (open && typeof height === 'number')
+                    shift = Math.min(
+                        Math.max(0, rect.top - 8),
+                        Math.max(0, rect.top + height + 8 - position.viewportHeight)
+                    )
+            }
+            // The dock has already rendered its spring, or the browser has already scrolled.
+            // Write in this frame so the floating surface and the inline edge paint together.
+            const transform = `translate3d(${portalX.get()}px, ${portalY.get() - shift}px, 0)`
+            if (layer.style.transform !== transform) layer.style.transform = transform
+        }
+        const followAnchor = () => {
+            if (revealOnClose) {
+                // The anchor now has the selected label's measured width.
+                revealOnClose = false
+                revealAnchor?.(anchor)
+            }
+            syncAnchor()
+            if (
+                !open &&
+                ![anchorW, shapeW, shapeH, radius].some((value) => value.isAnimating()) &&
+                !shapeRef.current?.getAnimations().some((animation) => animation.playState === 'running')
+            )
+                setFloating(false)
+        }
+        syncAnchor()
+        frame.postRender(followAnchor, true)
+        const origins = scrollOrigins.current
+        const onScroll = (event: Event) => {
+            syncAnchor()
+            const node = event.currentTarget === document ? document.scrollingElement : event.currentTarget
+            if (!(node instanceof HTMLElement)) return
+            const origin = origins.get(node)
+            if (!origin) return
+            const { scrollTop, scrollHeight } = node
+            // A shorter filtered timeline can clamp native scrollTop before this event arrives.
+            if (scrollHeight < origin.height && scrollTop < origin.top) origin.start = scrollTop
+            const moved = scrollTop !== origin.top
+            origin.top = scrollTop
+            origin.height = scrollHeight
+            if (!open && moved) setScrollClosing(true)
+            if (open && Math.abs(scrollTop - origin.start) > 20) {
+                setScrollClosing(true)
+                close(false)
+            }
+        }
+        const onResize = () => {
+            if (live.current.open && anchorRef.current) revealAnchor?.(anchorRef.current)
+            portalX.jump(0)
+            positionPortal()
+        }
+        const targets = [...origins.keys()].map((node) => (node === document.scrollingElement ? document : node))
+        for (const node of targets) node.addEventListener('scroll', onScroll, { passive: true })
+        window.addEventListener('resize', onResize)
+        const strip = anchorRef.current?.closest('.activity-filter-viewport')
+        let previousWidth = strip?.clientWidth
+        const resize = new ResizeObserver(() => {
+            if (strip && strip.clientWidth !== previousWidth) {
+                previousWidth = strip.clientWidth
+                onResize()
+            }
+        })
+        if (strip) resize.observe(strip)
+        return () => {
+            cancelFrame(followAnchor)
+            resize.disconnect()
+            for (const node of targets) node.removeEventListener('scroll', onScroll)
+            window.removeEventListener('resize', onResize)
+        }
+    }, [
+        floating,
+        open,
+        multiPortal,
+        revealAnchor,
+        positionPortal,
+        close,
+        position,
+        portalX,
+        portalY,
+        anchorW,
+        shapeW,
+        shapeH,
+        radius
+    ])
+
+    useLayoutEffect(() => {
+        const shape = shapeRef.current
+        if (!scrollClosing || !shape) return
+        // CSS keeps the original timing of transitions already waiting out the normal close delay.
+        for (const animation of shape.getAnimations({ subtree: true })) {
+            const effect = animation.effect
+            if (!(animation instanceof CSSTransition && effect instanceof KeyframeEffect && effect.target === shape))
+                continue
+            const delay = effect.getTiming().delay ?? 0
+            if (delay > 0 && typeof animation.currentTime === 'number') {
+                animation.currentTime = Math.max(0, animation.currentTime - delay)
+                effect.updateTiming({ delay: 0 })
+            }
+        }
+    }, [scrollClosing])
 
     /* The highlight glides between options on its own spring and fades when nothing is active. */
     const hy = useMotionValue(0),
@@ -471,7 +593,6 @@ export function MorphSelect({
     }, [current, hh, ho, hy, open, reduced, visibleSections])
 
     /* Focus lands in the lid: the search field when there is one, otherwise the trigger that keeps the active option. */
-    const pendingFocus = useRef<'trigger' | 'input' | null>(null)
     useLayoutEffect(() => {
         const target = pendingFocus.current
         pendingFocus.current = null
@@ -479,20 +600,33 @@ export function MorphSelect({
         if (target === 'trigger') triggerRef.current?.focus({ preventScroll: true })
     }, [open])
 
-    const typeahead = useRef({ buffer: '', at: 0 })
     /** Space opens and picks on keydown; the click a button fires on the matching keyup must not undo it. */
     const suppressClick = useRef(false)
     const [announcement, setAnnouncement] = useState('')
 
     const openList = (focus?: string | null, seed = '') => {
         if (disabled || open) return
+        if (portal) {
+            setScrollClosing(false)
+            const origins = scrollOrigins.current
+            origins.clear()
+            for (let node = anchorRef.current?.parentElement; node; node = node.parentElement) {
+                if (node === document.scrollingElement || /(auto|scroll|overlay)/.test(getComputedStyle(node).overflow))
+                    origins.set(node, { start: node.scrollTop, top: node.scrollTop, height: node.scrollHeight })
+            }
+        }
         setQuery(seed)
         setActive(focus !== undefined ? focus : selected)
         scrollIntent.current = true
         pendingFocus.current = canSearch ? 'input' : 'trigger'
         setAnnouncement('')
         returnFocus.current = false
-        if (portal && !floating) {
+        if (multiPortal) {
+            const width = anchorRef.current?.getBoundingClientRect().width ?? sizes.current.trigger
+            lockedWidth.current = width
+            anchorW.jump(width)
+        }
+        if (portal && (!floating || multiPortal)) {
             portalX.jump(0)
             portalY.jump(0)
             positionPortal()
@@ -501,20 +635,19 @@ export function MorphSelect({
         setOpen(true)
     }
 
-    const close = useCallback((restoreFocus: boolean) => {
-        returnFocus.current = restoreFocus
-        typeahead.current.buffer = ''
-        if (restoreFocus) pendingFocus.current = 'trigger'
-        setOpen(false)
-    }, [])
-
     const commit = (option: MorphSelectOption | undefined, source?: HTMLElement | null) => {
         if (!option || option.disabled) return
+        if (selectedValues) {
+            onValueChange?.(option.value, option)
+            setActive(option.value)
+            inputRef.current?.select()
+            return
+        }
         if (option.value !== selected) {
             let fly: Change['fly'] = null
             const slot = slotRef.current
             const part = source?.querySelector<HTMLElement>("[data-part='value']")
-            if (!reduced && part && slot) {
+            if (!reduced && !option.shortLabel && part && slot) {
                 const from = part.getBoundingClientRect(),
                     to = slot.getBoundingClientRect()
                 fly = { x: from.left - to.left, y: from.top + from.height / 2 - (to.top + to.height / 2) }
@@ -556,6 +689,7 @@ export function MorphSelect({
     }
 
     const onKey = (event: ReactKeyboardEvent<HTMLElement>, fromInput: boolean) => {
+        setKeyboardHighlight(true)
         const { key } = event
         if (key === ' ' && !fromInput) suppressClick.current = true
         const printable = key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey
@@ -737,7 +871,10 @@ export function MorphSelect({
                         {option.icon}
                     </span>
                 )}
-                <span className={styles.valueText}>{option.label}</span>
+                <span className={styles.valueText}>{option.shortLabel ?? option.label}</span>
+                {selectedValues && selectedValues.length > 1 && (
+                    <span className={styles.extraCount}>+{(selectedValues.length - 1).toLocaleString()}</span>
+                )}
             </>
         ) : (
             <span className={styles.placeholder}>{placeholder}</span>
@@ -766,6 +903,7 @@ export function MorphSelect({
                     title={title}
                     role="combobox"
                     aria-labelledby={labelId}
+                    aria-describedby={selectedValues && title ? `${uid}-selection` : undefined}
                     aria-haspopup={renderTree ? 'tree' : 'listbox'}
                     aria-expanded={open}
                     aria-controls={listId}
@@ -942,89 +1080,122 @@ export function MorphSelect({
                             close: () => close(true)
                         })
                     ) : (
-                        <div id={listId} className={styles.options} role="listbox" aria-labelledby={labelId}>
+                        <div
+                            id={listId}
+                            className={styles.options}
+                            role="listbox"
+                            aria-multiselectable={selectedValues ? true : undefined}
+                            aria-labelledby={labelId}
+                        >
                             <motion.span
                                 className={styles.highlight}
                                 style={{ y: hy, height: hh, opacity: ho }}
                                 aria-hidden="true"
                             />
-                            {visibleSections.map((section) => {
-                                const rows = section.options.map((option) => {
-                                    const index = indexOf.get(option.value) ?? 0
-                                    const isSelected = option.value === selected,
-                                        isActive = option.value === current
-                                    return (
-                                        <div
-                                            key={option.value}
-                                            id={optionId(index)}
-                                            role="option"
-                                            aria-selected={isSelected}
-                                            aria-disabled={option.disabled || undefined}
-                                            tabIndex={-1}
-                                            onKeyDown={(event) => {
-                                                if (event.key === 'Enter' || event.key === ' ') {
-                                                    event.preventDefault()
-                                                    commit(option, event.currentTarget)
-                                                }
-                                            }}
-                                            className={styles.option}
-                                            data-active={isActive || undefined}
-                                            ref={(node) => {
-                                                if (node) optionRefs.current.set(option.value, node)
-                                                else optionRefs.current.delete(option.value)
-                                            }}
-                                            onPointerMove={(event) => {
-                                                if (
-                                                    event.pointerType === 'mouse' &&
-                                                    !option.disabled &&
-                                                    option.value !== current
-                                                )
-                                                    setActive(option.value)
-                                            }}
-                                            onPointerDown={(event) => event.preventDefault()}
-                                            onClick={(event) => commit(option, event.currentTarget)}
-                                        >
-                                            <span className={styles.optionValue} data-part="value">
-                                                {option.icon && (
-                                                    <span className={styles.icon} aria-hidden="true">
-                                                        {option.icon}
-                                                    </span>
-                                                )}
-                                                <span className={styles.valueText}>{option.label}</span>
-                                            </span>
-                                            {option.meta && <span className={styles.meta}>{option.meta}</span>}
-                                            <span
-                                                className={styles.check}
-                                                data-on={isSelected || undefined}
-                                                aria-hidden="true"
+                            {showRows &&
+                                visibleSections.map((section) => {
+                                    const rows = optionRows(section.options, windowRows).map(({ option, row }) => {
+                                        const index = indexOf.get(option.value) ?? 0
+                                        const isSelected = selectedSet
+                                                ? selectedSet.has(option.value)
+                                                : option.value === selected,
+                                            isActive = option.value === current
+                                        const element = (
+                                            <div
+                                                key={option.value}
+                                                id={optionId(index)}
+                                                role="option"
+                                                aria-posinset={row && row.index + 1}
+                                                aria-setsize={row && section.options.length}
+                                                data-index={row?.index}
+                                                style={row && { position: 'absolute', insetInline: 0, top: row.start }}
+                                                title={option.description ?? option.label}
+                                                aria-selected={isSelected}
+                                                aria-disabled={option.disabled || undefined}
+                                                tabIndex={-1}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === 'Enter' || event.key === ' ') {
+                                                        event.preventDefault()
+                                                        commit(option, event.currentTarget)
+                                                    }
+                                                }}
+                                                className={styles.option}
+                                                data-active={isActive || undefined}
+                                                ref={(node) => {
+                                                    if (node && row) windowRows?.measureElement(node)
+                                                    if (node) optionRefs.current.set(option.value, node)
+                                                    else optionRefs.current.delete(option.value)
+                                                }}
+                                                onPointerMove={(event) => {
+                                                    setKeyboardHighlight(false)
+                                                    if (
+                                                        event.pointerType === 'mouse' &&
+                                                        !option.disabled &&
+                                                        option.value !== current
+                                                    )
+                                                        setActive(option.value)
+                                                }}
+                                                onPointerDown={(event) => event.preventDefault()}
+                                                onClick={(event) => commit(option, event.currentTarget)}
                                             >
-                                                <Check size={16} strokeWidth={1.75} />
-                                            </span>
+                                                <span className={styles.optionValue} data-part="value">
+                                                    {option.icon && (
+                                                        <span className={styles.icon} aria-hidden="true">
+                                                            {option.icon}
+                                                        </span>
+                                                    )}
+                                                    <span className={styles.valueText}>{option.label}</span>
+                                                </span>
+                                                {option.meta && <span className={styles.meta}>{option.meta}</span>}
+                                                <span
+                                                    className={styles.check}
+                                                    data-on={isSelected || undefined}
+                                                    aria-hidden="true"
+                                                >
+                                                    <Check size={16} strokeWidth={1.75} />
+                                                </span>
+                                            </div>
+                                        )
+                                        return option.description ? (
+                                            <Tooltip
+                                                key={option.value}
+                                                side="top"
+                                                activeDescendant={open && keyboardHighlight && isActive}
+                                                content={<span>{option.description}</span>}
+                                            >
+                                                {element}
+                                            </Tooltip>
+                                        ) : (
+                                            element
+                                        )
+                                    })
+                                    return section.label ? (
+                                        <div
+                                            key={section.key}
+                                            role="group"
+                                            aria-labelledby={`${uid}-${section.key}`}
+                                            className={styles.group}
+                                        >
+                                            <div
+                                                id={`${uid}-${section.key}`}
+                                                className={styles.groupLabel}
+                                                role="presentation"
+                                            >
+                                                {section.label}
+                                            </div>
+                                            {rows}
+                                        </div>
+                                    ) : (
+                                        <div
+                                            key={section.key}
+                                            role="presentation"
+                                            className={styles.group}
+                                            style={windowRows && { height: windowRows.getTotalSize() }}
+                                        >
+                                            {rows}
                                         </div>
                                     )
-                                })
-                                return section.label ? (
-                                    <div
-                                        key={section.key}
-                                        role="group"
-                                        aria-labelledby={`${uid}-${section.key}`}
-                                        className={styles.group}
-                                    >
-                                        <div
-                                            id={`${uid}-${section.key}`}
-                                            className={styles.groupLabel}
-                                            role="presentation"
-                                        >
-                                            {section.label}
-                                        </div>
-                                        {rows}
-                                    </div>
-                                ) : (
-                                    <div key={section.key} role="presentation" className={styles.group}>
-                                        {rows}
-                                    </div>
-                                )
-                            })}
+                                })}
                             {resultCount === 0 && <p className={styles.empty}>No matches for “{query.trim()}”</p>}
                         </div>
                     )}
@@ -1039,8 +1210,10 @@ export function MorphSelect({
             className={[styles.root, className].filter(Boolean).join(' ')}
             style={rootStyle}
             data-open={open || undefined}
+            data-portaled={floating || undefined}
             data-align={align}
             data-disabled={disabled || undefined}
+            data-active-filter={activeFilter || undefined}
             data-variant={variant}
             data-size={size}
             onBlur={onBlur}
@@ -1048,21 +1221,34 @@ export function MorphSelect({
             <span id={labelId} className={hideLabel ? styles.srOnly : styles.label}>
                 {label}
             </span>
+            {selectedValues && title && (
+                <span id={`${uid}-selection`} className={styles.srOnly}>
+                    {title}
+                </span>
+            )}
 
-            <motion.div ref={anchorRef} className={styles.anchor} style={{ width: anchorW }} tabIndex={-1}>
-                {/* Sizes the closed trigger. It holds the chosen label with the trigger's own padding, so the width spring has a target before anything moves. */}
+            <motion.div
+                ref={anchorRef}
+                className={styles.anchor}
+                data-part="anchor"
+                style={{ width: anchorW }}
+                tabIndex={-1}
+            >
+                {/* Use the same typography and padding for the hidden measurement and the visible trigger. */}
                 <span ref={measureRef} className={`${styles.trigger} ${styles.measure}`} aria-hidden="true">
                     {renderValue(selectedOption)}
                 </span>
 
                 {floating
                     ? createPortal(
-                          <motion.div
+                          <div
                               ref={portalRef}
                               data-floating=""
                               className={[styles.root, className].filter(Boolean).join(' ')}
                               data-open={open || undefined}
+                              data-scroll-closing={scrollClosing || undefined}
                               data-align={position.align}
+                              data-active-filter={activeFilter || undefined}
                               data-variant={variant}
                               data-size={size}
                               data-ready=""
@@ -1070,26 +1256,28 @@ export function MorphSelect({
                                   {
                                       ...rootStyle,
                                       fontFamily: portalFontFamily,
-                                      '--ms-trigger-w': `${sizes.current.trigger}px`,
+                                      '--ms-trigger-w': `${lockedWidth.current ?? sizes.current.trigger}px`,
                                       '--ms-list-max': `${Math.min(maxListHeight, Math.max(48, position.viewportHeight - sizes.current.lid - 24))}px`,
                                       position: 'fixed',
                                       left: position.left,
                                       top: position.top,
                                       width: position.width,
                                       height: sizes.current.lid,
-                                      zIndex: 80,
-                                      transform: layerTransform
-                                  } as MotionStyle
+                                      zIndex: 80
+                                  } as CSSProperties
                               }
                           >
                               {surface}
-                          </motion.div>,
+                          </div>,
                           document.body
                       )
                     : surface}
             </motion.div>
 
-            {name && <input type="hidden" name={name} value={selected ?? ''} />}
+            {name &&
+                (selectedValues ?? [selected ?? '']).map((entry) => (
+                    <input key={entry} type="hidden" name={name} value={entry} />
+                ))}
             <span className={styles.srOnly} role="status" aria-live="polite">
                 {announcement}
             </span>

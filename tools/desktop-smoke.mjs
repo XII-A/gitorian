@@ -299,7 +299,7 @@ app.on('browser-window-created', (_, window) => {
             const result = await window.webContents.executeJavaScript(`(async () => {
                 const before = await window.journal.invoke({type:'state'})
                 const opensOnHub = !!document.querySelector('.hub-topbar')
-                const hubProjectChip=document.querySelector('.hub-filter-scope .project-filter [role="combobox"]')?.textContent.includes('Projects')
+                const hubProjectChip=document.querySelector('.hub-filter-scope .project-filter [role="combobox"]')?.textContent.includes('All projects')
                 const hubUsesArcChart=!!document.querySelector('.hub-chart [role="slider"]')
                 document.querySelector('[aria-label="Refresh activity"]').click()
                 for(let attempt=0;attempt<100&&!document.querySelector('.hub-activity');attempt++)
