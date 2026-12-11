@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,153 +7,86 @@
         <title>Gitorian — Keep a little of your week.</title>
         <meta
             name="description"
-            content="A personal journal for developers. Revisit your Git activity, write in your own words, and keep a little of your week. Saved on your device."
+            content="Gitorian is a desktop journal for developers. Look back at the week’s commits and code reviews, then write down what you tried, what worked, and why."
         />
         <meta property="og:type" content="website" />
         <meta property="og:title" content="Gitorian — Keep a little of your week." />
         <meta
             property="og:description"
-            content="Your work is more than what you shipped. A personal journal for developers, saved on your device."
+            content="Gitorian is a desktop journal for developers. Look back at the week’s commits and code reviews, then write down what you tried, what worked, and why."
         />
         <meta property="og:url" content="https://gitorian.netlify.app/" />
         <link rel="canonical" href="https://gitorian.netlify.app/" />
         <link rel="icon" href="assets/icon.png" type="image/png" />
         <link rel="preload" href="assets/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="stylesheet" href="landing.css" />
+        <script src="landing.js" defer></script>
     </head>
     <body>
-        <a class="skip-link" href="#content">Skip to content</a>
-        <div class="page">
-            <header class="site-header shell">
-                <a class="brand" href="./" aria-label="Gitorian home">
-                    <img src="assets/icon.png" width="34" height="34" alt="" />
-                    <span>Gitorian</span>
+        <a class="skip" href="#content">Skip to content</a>
+        <header class="masthead">
+            <a class="brand" href="./"><img src="assets/icon.png" width="32" height="32" alt="" />Gitorian</a>
+            <a class="source-link" href="https://github.com/XII-A/gitorian" aria-label="View Gitorian on GitHub">
+                <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                    <path
+                        d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"
+                    />
+                </svg>
+            </a>
+        </header>
+        <main tabindex="-1" id="content" aria-labelledby="hero-title">
+            <div class="intro">
+                <h1 id="hero-title">Keep a little <span>of your week.</span></h1>
+                <p>
+                    Look back at the week’s commits and code reviews. Write down what you tried, what worked, and why.
+                </p>
+                <a class="download" href="https://github.com/XII-A/gitorian/releases/latest">
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M1 1h6.5v6.5H1zm7.5 0H15v6.5H8.5zM1 8.5h6.5V15H1zm7.5 0H15V15H8.5z" />
+                    </svg>
+                    Download for Windows
                 </a>
-                <a class="utility-link" href="https://github.com/XII-A/gitorian/releases">Release notes</a>
-            </header>
-            <main id="content" class="shell" tabindex="-1">
-                <section class="hero" aria-labelledby="hero-title">
-                    <div class="hero-body">
-                        <div class="hero-copy">
-                            <h1 id="hero-title">
-                                <span>Keep a little</span>
-                                <span class="title-accent">of your week.</span>
-                            </h1>
-                            <div class="hero-details">
-                                <p class="intro">
-                                    The things you built. The things you learned.<span
-                                        >The little moments in between.</span
-                                    >
-                                </p>
-                                <p class="description">
-                                    Bring your Git activity into a quiet space to write. A few words, in your own time.
-                                </p>
-                                <div class="actions">
-                                    <a
-                                        class="button button-primary"
-                                        href="https://github.com/XII-A/gitorian/releases/latest"
-                                    >
-                                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                            <path
-                                                d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"
-                                                stroke="currentColor"
-                                                stroke-width="1.6"
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                            />
-                                        </svg>
-                                        Download for Windows
-                                    </a>
-                                    <a class="button button-secondary" href="https://github.com/XII-A/gitorian">
-                                        View on GitHub
-                                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                            <path
-                                                d="M7 17 17 7M7 7h10v10"
-                                                stroke="currentColor"
-                                                stroke-width="1.6"
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                            />
-                                        </svg>
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                        <figure class="journal-figure">
-                            <div class="journal-frame">
-                                <img
-                                    class="journal-image"
-                                    src="assets/workspace.webp"
-                                    width="3358"
-                                    height="1920"
-                                    alt="Gitorian’s workspace with Git activity on the left, a personal journal in the middle, and a pull request description with a comparison table and red and green change card on the right."
-                                    fetchpriority="high"
-                                />
-                            </div>
-                        </figure>
-                    </div>
-                </section>
-                <section class="feature-notes" aria-label="A journal for your week">
-                    <ul class="highlights">
-                        <li class="highlight">
-                            <h2>
-                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-                                    <path
-                                        d="M6 3v12M18 9a9 9 0 0 1-9 9"
-                                        stroke="currentColor"
-                                        stroke-width="1.6"
-                                        stroke-linecap="round"
-                                    />
-                                    <circle cx="6" cy="18" r="3" stroke="currentColor" stroke-width="1.6" />
-                                    <circle cx="18" cy="6" r="3" stroke="currentColor" stroke-width="1.6" />
-                                </svg>
-                                <span>Revisit your work</span>
-                            </h2>
-                            <p>Commits and pull requests, together.</p>
-                        </li>
-                        <li class="highlight">
-                            <h2>
-                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-                                    <path
-                                        d="m15 4 5 5M4 20l5-1L20 8a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15l-1 5Zm1-5 4 4"
-                                        stroke="currentColor"
-                                        stroke-width="1.6"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                    />
-                                </svg>
-                                <span>Write in your own words</span>
-                            </h2>
-                            <p>The parts a commit message can’t hold.</p>
-                        </li>
-                        <li class="highlight">
-                            <h2>
-                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-                                    <path
-                                        d="M12 6v6l4 2M4.4 7a9 9 0 1 1-1 8M3 3v5h5"
-                                        stroke="currentColor"
-                                        stroke-width="1.6"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                    />
-                                </svg>
-                                <span>Come back to it</span>
-                            </h2>
-                            <p>Search past entries. See how far you’ve come.</p>
-                        </li>
-                    </ul>
-                </section>
-            </main>
-            <footer class="site-footer shell">
-                <a class="footer-brand" href="./" aria-label="Gitorian home">
-                    <img src="assets/icon.png" width="24" height="24" alt="" />
-                    <span>Gitorian</span>
+            </div>
+            <figure class="hub-preview">
+                <figcaption class="sky-clock" hidden>
+                    <time></time>
+                    <span class="clock-caption"
+                        ><span id="sky-phase"></span> <span aria-hidden="true">·</span> Local time</span
+                    >
+                </figcaption>
+                <a
+                    class="capture-link"
+                    href="assets/hub/day.webp"
+                    aria-label="Open the full-size Weekly Hub screenshot"
+                >
+                    <template id="hub-picture">
+                        <picture>
+                            <source media="(max-width: 36rem)" width="896" height="1280" />
+                            <img
+                                width="1920"
+                                height="1410"
+                                fetchpriority="high"
+                                alt="Gitorian’s Weekly Hub with a cloud sky above the week’s Git activity, daily totals, and repository breakdown."
+                            />
+                        </picture>
+                    </template>
+                    <noscript
+                        ><picture>
+                            <source
+                                media="(max-width: 36rem)"
+                                srcset="assets/hub/day-narrow.webp"
+                                width="896"
+                                height="1280"
+                            />
+                            <img
+                                src="assets/hub/day.webp"
+                                width="1920"
+                                height="1410"
+                                alt="Gitorian’s Weekly Hub with a cloud sky above the week’s Git activity, daily totals, and repository breakdown."
+                            /> </picture
+                    ></noscript>
                 </a>
-                <nav class="project-links" aria-label="Project links">
-                    <a class="utility-link" href="https://github.com/XII-A/gitorian">Source code</a>
-                    <a class="utility-link" href="https://github.com/XII-A/gitorian/issues">Report an issue</a>
-                </nav>
-            </footer>
-        </div>
+            </figure>
+        </main>
     </body>
 </html>
