@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { Repository } from '../shared/model'
 import { MorphSelect } from './components/arc/morph-select/morph-select'
-import { Combobox } from './components/arc/combobox/combobox'
 import { allProjects, projectOptions } from './project-options'
 import './project-filter.css'
 
@@ -20,12 +19,10 @@ export function useProjectFilter(repositories: Repository[]) {
 
 export function ProjectFilter({
     filter,
-    align = 'start',
-    field = false
+    align = 'start'
 }: {
     filter: ReturnType<typeof useProjectFilter>
     align?: 'start' | 'end'
-    field?: boolean
 }) {
     const { ids, options, toggle } = filter
     const selection = ids.length ? ids : ['']
@@ -45,18 +42,6 @@ export function ProjectFilter({
         ],
         [options]
     )
-    if (field)
-        return (
-            <Combobox
-                label="Projects"
-                placeholder="Find a project…"
-                emptyMessage="No projects found"
-                selectedValues={selection}
-                title={title}
-                onValueChange={toggle}
-                options={items}
-            />
-        )
     return (
         <div className="project-filter">
             <MorphSelect

@@ -120,7 +120,7 @@ app.on('browser-window-created', (_, window) => {
                 const rows = surface === 'hub' ? '.hub-activity' : '.ws-activity-row'
                 const toolbar = surface === 'hub' ? '.hub-filters' : '.ws-activity-filters'
                 const assertCounts = async (expected) => {
-                    const selector = surface === 'hub' ? '.hub-filter-chip' : '.ws-filter-chip:not(.ws-history-chip)'
+                    const selector = surface === 'hub' ? '.hub-filter-chip' : '.ws-filter-chip'
                     // Animated counters expose their settled value through an accessible text span.
                     await pause(800)
                     const counts = await js(

@@ -7,7 +7,7 @@ import { Effect, Fiber } from 'effect'
 import { run } from './effect-fixtures'
 import { describe, expect, it } from 'vitest'
 import { JournalDatabase } from '../src/main/journal-database'
-import { coveredEntries, inbox, weekOf } from '../src/shared/model'
+import { coveredEntries, inbox, shiftWeek, weekOf } from '../src/shared/model'
 import { journal, workspace } from './fixtures'
 import type { JournalNode } from '../src/shared/model'
 import { toNotion } from '../src/shared/notion-format'
@@ -151,30 +151,29 @@ describe('local journal workflow through application commands', () => {
     it('keeps older history out of the inbox and returns deferred work only in its chosen week', async () => {
         const app = await workspace()
         try {
-            expect(app.repository.trackingStart).toBe(weekOf(new Date(), (await journalState(app.store)).settings))
-            await run(
+            const initial = await run(app.service.handle({ type: 'refresh', source: 'git' }))
+            const week = weekOf(new Date(), initial.state.settings)
+            const trackingStart = shiftWeek(week, 1)
+            const deferredWeek = shiftWeek(week, 2)
+            const activity = initial.state.activities[0]
+            expect(inbox(initial.state, week).map((item) => item.id)).toEqual([activity.id])
+            const updated = await run(
                 app.service.handle({
-                    type: 'history',
-                    repositoryId: app.repository.id,
-                    branch: 'development',
-                    view: 'history',
-                    author: '',
-                    since: ''
+                    type: 'repository',
+                    repository: { ...app.repository, trackingStart }
                 })
             )
-            const activity = (await journalState(app.store)).activities[0]
-            activity.date = '2025-01-01T12:00:00Z'
-            expect(inbox(await journalState(app.store), '2026-10-05')).toEqual([])
+            expect(inbox(updated.state, trackingStart)).toEqual([])
             await run(
                 app.service.handle({
                     type: 'disposition',
                     activityId: activity.id,
                     disposition: 'deferred',
-                    until: '2026-10-12'
+                    until: deferredWeek
                 })
             )
-            expect(inbox(await journalState(app.store), '2026-10-05')).toEqual([])
-            expect(inbox(await journalState(app.store), '2026-10-12').map((item) => item.id)).toEqual([activity.id])
+            expect(inbox(await journalState(app.store), trackingStart)).toEqual([])
+            expect(inbox(await journalState(app.store), deferredWeek).map((item) => item.id)).toEqual([activity.id])
             await run(
                 app.service.handle({
                     type: 'disposition',
@@ -183,17 +182,17 @@ describe('local journal workflow through application commands', () => {
                     reason: 'Already understood'
                 })
             )
-            expect(inbox(await journalState(app.store), '2026-10-12')).toEqual([])
+            expect(inbox(await journalState(app.store), deferredWeek)).toEqual([])
             expect((await run(app.service.reply())).state.activities[0].reason).toBe('Already understood')
             await run(
                 app.service.handle({
                     type: 'disposition',
                     activityId: activity.id,
                     disposition: 'deferred',
-                    until: '2026-10-12'
+                    until: deferredWeek
                 })
             )
-            expect(inbox(await journalState(app.store), '2026-10-12')).toHaveLength(1)
+            expect(inbox(await journalState(app.store), deferredWeek)).toHaveLength(1)
             expect((await journalState(app.store)).coverage).toEqual([])
         } finally {
             await app.close()

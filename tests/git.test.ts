@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { execFile, execFileSync } from 'node:child_process'
-import { commits, commitDetails, inspectRepository, githubRemote, indexCommits } from '../src/main/git'
+import { commitDetails, inspectRepository, githubRemote, indexCommits } from '../src/main/git'
 import { workspace } from './fixtures'
 import { inbox, weekOf, type Repository } from '../src/shared/model'
 import parser from 'gitdiff-parser'
@@ -51,8 +51,8 @@ it('loads first-parent merge changes and replaces cached combined patches', asyn
         const sha = await app.git('rev-parse', 'HEAD')
         const combined = await app.git('show', '--format=', sha)
         expect(combined).toMatch(/^diff --cc /)
-        const activity = (await commits(app.repository, 'development', 'history')).find((item) => item.sha === sha)!
-        await app.store.applyAcquisitionBatch({ activities: [activity] })
+        await run(app.service.handle({ type: 'refresh', source: 'git' }))
+        const activity = (await journalState(app.store)).activities.find((item) => item.sha === sha)!
         ;(await journalState(app.store)).diffs[activity.id] = combined
         expect(hasCachedDetails(await journalState(app.store), activity)).toBe(false)
         const cacheMiss = await run(app.service.handle({ type: 'details', activityId: activity.id, cachedOnly: true }))
@@ -141,35 +141,38 @@ it('preserves old and new rename paths and filenames containing whitespace in co
         await app.close()
     }
 })
-it('uses author dates after rewriting commits and compares ordinary branches against development', async () => {
+it('refreshes rewritten commits by author date without changing the checkout or refs', async () => {
     const app = await workspace()
     try {
         await app.git('checkout', '-b', 'feature')
         await writeFile(join(app.directory, 'work.txt'), 'feature\n')
         await app.git('add', 'work.txt')
         const execute = promisify(execFile)
-        await execute('git', ['commit', '-m', 'Old authored work'], {
+        await app.git('commit', '--date=2025-01-06T12:00:00Z', '-m', 'Old authored work')
+        await execute('git', ['commit', '--amend', '--no-edit'], {
             cwd: app.directory,
             windowsHide: true,
-            env: { ...process.env, GIT_AUTHOR_DATE: '2025-01-06T12:00:00Z', GIT_COMMITTER_DATE: '2026-10-07T12:00:00Z' }
+            env: { ...process.env, GIT_COMMITTER_DATE: '2026-10-07T12:00:00Z' }
         })
-        const introduced = await commits(app.repository, 'feature', 'introduced')
-        expect(introduced.map((item) => item.title)).toEqual(['Old authored work'])
-        expect(new Date(introduced[0].date).toISOString()).toBe('2025-01-06T12:00:00.000Z')
+        const sha = await app.git('rev-parse', 'HEAD')
+        await app.git('checkout', 'development')
+        await writeFile(join(app.directory, 'work.txt'), 'uncommitted work\n')
         const before = await app.git('status', '--porcelain')
         const refs = await app.git('show-ref')
         await run(
             app.service.handle({
-                type: 'history',
+                type: 'refresh',
                 repositoryId: app.repository.id,
-                branch: 'feature',
-                view: 'introduced',
-                author: 'first',
-                since: ''
+                source: 'git',
+                since: '2025-01-06'
             })
         )
-        await run(app.service.handle({ type: 'details', activityId: introduced[0].id }))
+        const activity = (await journalState(app.store)).activities.find((item) => item.sha === sha)!
+        expect(new Date(activity.date).toISOString()).toBe('2025-01-06T12:00:00.000Z')
+        expect(activity.branches).toEqual(['feature'])
+        await run(app.service.handle({ type: 'details', activityId: activity.id }))
         expect(await app.git('status', '--porcelain')).toBe(before)
+        expect(await app.git('branch', '--show-current')).toBe('development')
         expect(await app.git('show-ref')).toBe(refs)
     } finally {
         await app.close()
@@ -203,7 +206,7 @@ it('retains captured metadata, diffs and journal associations after a branch is 
         await app.close()
     }
 })
-it('keeps other authors searchable without admitting their history to the personal inbox', async () => {
+it('excludes other authors from normal Git acquisition and the inbox', async () => {
     const app = await workspace()
     try {
         await app.git(
@@ -214,77 +217,13 @@ it('keeps other authors searchable without admitting their history to the person
             '-m',
             'Other author work'
         )
-        await run(
-            app.service.handle({
-                type: 'history',
-                repositoryId: app.repository.id,
-                branch: 'development',
-                view: 'history',
-                author: '',
-                since: ''
-            })
-        )
-        const other = (await journalState(app.store)).activities.find((item) => item.title === 'Other author work')!
-        expect(other).toBeDefined()
-        const filtered = await run(
-            app.service.handle({
-                type: 'history',
-                repositoryId: app.repository.id,
-                branch: 'development',
-                view: 'history',
-                author: ['missing@example.com', ' OTHER@EXAMPLE.COM '],
-                since: ''
-            })
-        )
-        expect(filtered.activityIds).toEqual([other.id])
-        expect(
-            inbox(await journalState(app.store), weekOf(new Date(), (await journalState(app.store)).settings)).some(
-                (item) => item.id === other.id
-            )
-        ).toBe(false)
-        await run(
-            app.service.handle({ type: 'newDraft', week: weekOf(new Date(), (await journalState(app.store)).settings) })
-        )
-        await run(
-            app.service.handle({
-                type: 'select',
-                draftId: (await journalState(app.store)).drafts[0].id,
-                activityId: other.id,
-                included: true
-            })
-        )
-        expect(
-            inbox(await journalState(app.store), weekOf(new Date(), (await journalState(app.store)).settings)).some(
-                (item) => item.id === other.id
-            )
-        ).toBe(true)
-    } finally {
-        await app.close()
-    }
-})
-it('uses the linked PR target when browsing a remote-tracking branch', async () => {
-    const app = await workspace()
-    try {
-        await app.git('commit', '--allow-empty', '-m', 'Development ahead of main')
-        await app.git('checkout', '-b', 'feature')
-        await app.git('commit', '--allow-empty', '-m', 'Feature work')
-        await app.git('remote', 'add', 'origin', 'https://github.com/example/project.git')
-        await app.git('update-ref', 'refs/remotes/origin/feature', await app.git('rev-parse', 'feature'))
-        app.remote.github = true
-        await run(app.service.handle({ type: 'refresh' }))
-        const reply = await run(
-            app.service.handle({
-                type: 'history',
-                repositoryId: app.repository.id,
-                branch: 'origin/feature',
-                view: 'introduced',
-                author: '',
-                since: ''
-            })
-        )
-        expect(reply.message).toBe('Comparison: main')
-        expect(reply.activityIds).toHaveLength(2)
-        expect(app.repository.base).toBe('development')
+        const otherId = `${app.repository.id}:commit:${await app.git('rev-parse', 'HEAD')}`
+        const reply = await run(app.service.handle({ type: 'refresh', source: 'git' }))
+        expect(await app.store.activity(otherId)).toBeUndefined()
+        expect(reply.state.activities.map((item) => item.title)).toEqual(['Initial work'])
+        expect(inbox(reply.state, weekOf(new Date(), reply.state.settings)).map((item) => item.title)).toEqual([
+            'Initial work'
+        ])
     } finally {
         await app.close()
     }

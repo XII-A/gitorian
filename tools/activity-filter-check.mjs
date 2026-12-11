@@ -1,4 +1,4 @@
-/** Exercise stable filter geometry, hover-only scrollbars and the sample branch-history journey. */
+/** Exercise Workspace filter geometry, hover-only scrollbars and project selection. */
 export async function checkActivityFilterReset() {
     const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     const filters = document.querySelector('.ws-activity-filters')
@@ -12,35 +12,7 @@ export async function checkActivityFilterReset() {
             if (value) return value
             await pause(20)
         }
-        throw new Error(`History filter fixture did not become ready: ${description}`)
-    }
-    const choose = async (label, query, value) => {
-        const field = Array.from(document.querySelectorAll('[role="dialog"] label')).find(
-            (node) => node.textContent === label
-        )
-        const input = document.getElementById(field.htmlFor)
-        input.focus()
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, query)
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-        const option = await waitFor(
-            () =>
-                Array.from(document.querySelectorAll('[data-radix-popper-content-wrapper] [role="option"]')).find(
-                    (node) => (node.getAttribute('aria-label') ?? node.textContent) === value
-                ),
-            `${label} option`
-        )
-        option.click()
-        if (label === 'Projects') {
-            await waitFor(
-                () => option.getAttribute('aria-selected') === 'true' && document.activeElement === input,
-                'project remains editable'
-            )
-        } else {
-            await waitFor(
-                () => input.value === value && input.getAttribute('aria-expanded') === 'false',
-                `${label} selection`
-            )
-        }
+        throw new Error(`Workspace filter did not become ready: ${description}`)
     }
     const observations = []
     const row = filters.querySelector('.activity-filter-items')
@@ -67,7 +39,7 @@ export async function checkActivityFilterReset() {
             chipWidths: chips.map((chip) => chip.width)
         }
         observations.push(result)
-        if (!sameRow || overflowing !== cues || (width >= (phase === 'idle' ? 760 : 840) && overflowing))
+        if (!sameRow || overflowing !== cues || (width >= 760 && overflowing))
             throw new Error(`Filter row failed: ${JSON.stringify(result)}`)
     }
     const picker = () => filters.querySelector('.project-filter [role="combobox"]')
@@ -98,9 +70,10 @@ export async function checkActivityFilterReset() {
         )
         return document.activeElement === picker()
     }
+    const widths = [280, 320, 480, 760]
     try {
         await pause(500)
-        for (const width of [280, 320, 480, 760]) await checkRow('idle', width)
+        for (const width of widths) await checkRow('idle', width)
         filters.style.width = '320px'
         await pause(100)
         viewport.scrollLeft = 0
@@ -171,65 +144,41 @@ export async function checkActivityFilterReset() {
         const before = viewport.scrollLeft
         filters.querySelector('[aria-label="Scroll activity filters right"]').click()
         await waitFor(() => viewport.scrollLeft > before + 1, 'scroll arrow moves the filter row')
-        // Focus reveals the trailing control without changing the vertical activity position.
-        const history = filters.querySelector('.ws-history-chip')
-        history.focus()
+        // Focus reveals Projects without changing the vertical activity position.
+        viewport.scrollLeft = 0
         await pause(100)
-        const bounds = history.getBoundingClientRect(),
-            view = viewport.getBoundingClientRect()
-        const focusRevealed = bounds.left >= view.left - 1 && bounds.right <= view.right + 1
-        if (!focusRevealed) throw new Error('Focused history filter remains clipped')
-        history.click()
-        await waitFor(() => document.querySelector('[role="dialog"]'), 'open history dialog')
-        await choose('Projects', 'developer', 'developer-docs')
-        await choose('Projects', 'mobile', 'mobile-app')
-        await choose('Branch', 'offline', 'developer-docs / feat/offline-queue')
-        const load = await waitFor(
-            () =>
-                Array.from(document.querySelectorAll('[role="dialog"] button')).find(
-                    (node) => node.textContent === 'Load branch history' && !node.disabled
-                ),
-            'load history'
-        )
-        load.click()
-        await waitFor(
-            () =>
-                !document.querySelector('[role="dialog"]') ||
-                document.querySelector('[role="dialog"]').getAttribute('data-state') === 'closed',
-            'history dialog closed'
-        )
-        await pause(500)
-        for (const width of [280, 320, 480, 760, 840]) await checkRow('active-history', width)
-        const active = filters.querySelector('.ws-history-chip')
-        const nameRetained =
-            active.title.includes('feat/offline-queue') &&
-            active.getAttribute('aria-label').includes('feat/offline-queue')
-        const label = active.querySelector('.ws-history-label')
-        const labelStyle = getComputedStyle(label)
-        const historySingleLine =
-            label.getBoundingClientRect().height <= parseFloat(labelStyle.lineHeight) + 1 &&
-            labelStyle.whiteSpace === 'nowrap' &&
-            labelStyle.textOverflow === 'ellipsis'
-        if (!historySingleLine) throw new Error('Long branch history labels must truncate on a single line')
-        filters.style.width = '320px'
-        const height = filters.getBoundingClientRect().height
-        active.focus()
-        active.click()
-        await pause(500)
-        const stableHeight = Math.abs(filters.getBoundingClientRect().height - height) < 1
+        const activityList = document.querySelector('.ws-activity-viewport')
+        const scrollTop = activityList.scrollTop
+        const trigger = picker()
+        const view = viewport.getBoundingClientRect()
+        if (trigger.getBoundingClientRect().right <= view.right + 1)
+            throw new Error('The trailing Projects control must start clipped')
+        trigger.focus()
+        await pause(100)
+        const bounds = trigger.getBoundingClientRect()
+        const focusRevealed =
+            bounds.left >= view.left - 1 && bounds.right <= view.right + 1 && activityList.scrollTop === scrollTop
+        if (!focusRevealed) throw new Error('Focusing Projects must reveal it without scrolling activity')
+        const firstProjectRestoresFocus = await pickProject('developer-docs')
+        const secondProjectRestoresFocus = await pickProject('mobile-app')
         if (picker().title !== 'developer-docs and 1 more project')
-            throw new Error('Clearing history lost the selected projects')
-        const projectRestoresFocus = await pickProject('survey-builder')
+            throw new Error('Projects did not retain both selections')
+        for (const width of widths) await checkRow('selected-projects', width)
+
+        filters.style.width = '320px'
         const resetRestoresFocus = await pickProject('All projects')
+        if (picker().title !== 'All projects') throw new Error('Project reset did not clear both selections')
+        await checkRow('reset', 320)
+        const stableHeight = observations.every((sample) => Math.abs(sample.height - observations[0].height) < 1)
         const wheel = new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true })
         viewport.dispatchEvent(wheel)
         const verticalWheelPreserved = !wheel.defaultPrevented
         return {
             passed:
                 focusRevealed &&
-                nameRetained &&
                 stableHeight &&
-                projectRestoresFocus &&
+                firstProjectRestoresFocus &&
+                secondProjectRestoresFocus &&
                 resetRestoresFocus &&
                 verticalWheelPreserved,
             observations,
@@ -237,16 +186,15 @@ export async function checkActivityFilterReset() {
             atEnd,
             inMiddle,
             arrowGeometry,
-            historySingleLine,
             scrollbarHiddenAtRest,
             scrollbarHiddenAfterScroll,
             geometryDrift,
             edgeGeometry,
             focusAfterArrowRemoval,
             focusRevealed,
-            nameRetained,
             stableHeight,
-            projectRestoresFocus,
+            firstProjectRestoresFocus,
+            secondProjectRestoresFocus,
             resetRestoresFocus,
             verticalWheelPreserved
         }

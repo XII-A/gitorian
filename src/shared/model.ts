@@ -406,14 +406,6 @@ export const commandSchema = z.discriminatedUnion('type', [
         repositoryId: z.string().optional()
     }),
     z.object({
-        type: z.literal('history'),
-        repositoryId: z.string(),
-        branch: z.string(),
-        view: z.enum(['introduced', 'history']),
-        author: z.union([z.string(), z.array(z.string())]),
-        since: z.string()
-    }),
-    z.object({
         type: z.literal('details'),
         activityId: z.string(),
         content: z.enum(['files', 'diff']).optional(),
@@ -532,7 +524,6 @@ export interface Reply {
     connectionProfiles?: ConnectionProfiles
     state: State
     diff?: string
-    activityIds?: string[]
     device?: { code: string; url: string; interval: number }
     providerAttempt?: { id: string; code: string; url: string; interval: number }
     devicePending?: { interval: number }

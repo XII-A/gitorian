@@ -2,8 +2,7 @@ import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { tsImport } from 'tsx/esm/api'
 import { seedJournal } from './seed-journal.mjs'
 import { app } from 'electron'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -208,9 +207,11 @@ app.on('browser-window-created', (_, window) => {
                 `document.activeElement?.tagName==='BUTTON' && document.activeElement.getAttribute('aria-expanded')==='false'`
             )
             key('Tab')
-            await wait(`document.activeElement===document.querySelector('.ws-history-chip')`)
+            await wait(`document.activeElement===document.querySelector('.ws-activity-viewport')`)
             await new Promise((done) => setTimeout(done, 1000))
-            const tabFocusRetained = await js(`document.activeElement===document.querySelector('.ws-history-chip')`)
+            const tabFocusRetained = await js(
+                `document.activeElement===document.querySelector('.ws-activity-viewport')`
+            )
             if (!tabFocusRetained) throw new Error('Closing the project menu stole focus back after Tab')
             result.keyboard.reopenedMenuUsable = reopenedMenuUsable
             result.keyboard.tabFocusRetained = tabFocusRetained
@@ -660,19 +661,6 @@ setTimeout(() => {
 }, 90000).unref()
 const { sampleState } = await tsImport('../tests/workspace-fixture.ts', import.meta.url)
 const fixture = sampleState('2026-10-05')
-for (const repository of fixture.repositories) {
-    repository.path = join(directory, 'repositories', repository.name)
-    mkdirSync(repository.path, { recursive: true })
-    for (const args of [
-        ['init', '-b', 'main'],
-        ['config', 'user.name', 'Alex'],
-        ['config', 'user.email', 'alex@example.com'],
-        ['commit', '--allow-empty', '-m', 'Filter history fixture'],
-        ['branch', 'feat/offline-queue'],
-        ['branch', 'fix/rtl-toolbar']
-    ])
-        execFileSync('git', args, { cwd: repository.path, windowsHide: true, stdio: 'ignore' })
-}
 for (let index = 0; index < 1024; index++) {
     fixture.activities.push({
         ...fixture.activities[0],

@@ -101,13 +101,7 @@ async function applyFileBatch(path: string, files: HistoryFile[], signal?: Abort
 }
 
 /** NUL framing keeps messages, unusual paths and rename pairs unambiguous. Cap previews as bytes arrive. */
-async function historyLog(
-    path: string,
-    args: string[],
-    background: boolean,
-    signal?: AbortSignal,
-    input?: string
-): Promise<HistoryRow[]> {
+async function historyLog(path: string, args: string[], input: string, signal?: AbortSignal): Promise<HistoryRow[]> {
     return processes.run(
         async () => {
             const child = spawn('git', ['--no-optional-locks', '-c', 'core.quotepath=false', ...args], {
@@ -195,7 +189,7 @@ async function historyLog(
                 if (child.exitCode === null) child.kill()
             }
         },
-        background ? 0 : 1,
+        0,
         signal
     )
 }
@@ -260,79 +254,63 @@ export async function inspectRepository(
         branches: branchNames
     }
 }
-export async function branches(repository: Repository): Promise<string[]> {
-    return (await git(repository.path, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']))
-        .trim()
-        .split('\n')
-        .filter((name) => name && !name.endsWith('/HEAD'))
-}
-function safeRef(ref: string): void {
-    if (!ref || ref.startsWith('-') || /[\s\0]/.test(ref)) throw new Error('Invalid comparison reference')
-}
-export async function commits(
+async function commits(
     repository: Repository,
-    branch = '',
-    view: 'introduced' | 'history' = 'history',
-    base = repository.base,
-    since = '',
-    background = false,
-    offset = 0,
-    limit = 20000,
-    excludedTips: string[] = [],
-    signal?: AbortSignal,
-    tips?: string[]
+    tips: string[],
+    offset: number,
+    limit: number,
+    excludedTips: string[],
+    signal?: AbortSignal
 ): Promise<Activity[]> {
-    if (branch) safeRef(branch)
-    safeRef(base)
-    const range = branch ? (view === 'introduced' ? `${base}..${branch}` : branch) : '--all'
     const rows = await historyLog(
         repository.path,
         [
             'log',
-            ...(tips ? ['--stdin'] : [range]),
+            '--stdin',
             `--max-count=${limit}`,
             `--skip=${offset}`,
             ...(excludedTips.length ? ['--not', ...excludedTips] : []),
             '-z',
-            ...(tips ? ['--numstat', '-M', '--no-ext-diff', '--no-textconv', '--diff-merges=first-parent'] : []),
+            '--numstat',
+            '-M',
+            '--no-ext-diff',
+            '--no-textconv',
+            '--diff-merges=first-parent',
             '--format=commit%x00%H%x00%aI%x00%ae%x00%<(200,trunc)%s%x00%B',
             '--'
         ],
-        background,
-        signal,
-        tips?.map((tip) => tip + '\n').join('')
+        tips.map((tip) => tip + '\n').join(''),
+        signal
     )
-    return rows
-        .map<Activity>((row) => {
-            const [sha, date, author, title, description] = row.metadata
-            if (
-                !/^[a-f0-9]{40,64}$/.test(sha) ||
-                !Number.isFinite(Date.parse(date)) ||
-                title === undefined ||
-                description === undefined
-            )
-                throw new Error('Git returned malformed commit metadata.')
-            return {
-                id: `${repository.id}:commit:${sha}`,
-                repositoryId: repository.id,
-                kind: 'commit',
-                sha,
-                url: providerRemote(repository.remote)
-                    ? `https://${providerRemote(repository.remote)!.host}/${providerRemote(repository.remote)!.path}/${providerRemote(repository.remote)!.provider === 'gitlab' ? '-/commit' : 'commit'}/${sha}`
-                    : undefined,
-                date,
-                author,
-                title: title.trimEnd(),
-                description,
-                branches: branch ? [branch] : [],
-                files: [],
-                weeklyChangeSummary: row.summary,
-                disposition: 'inbox',
-                explicit: false,
-                deletedBranches: []
-            }
-        })
-        .filter((activity) => !since || activity.date.slice(0, 10) >= since)
+    return rows.map((row) => {
+        const [sha, date, author, title, description] = row.metadata
+        if (
+            !/^[a-f0-9]{40,64}$/.test(sha) ||
+            !Number.isFinite(Date.parse(date)) ||
+            title === undefined ||
+            description === undefined
+        )
+            throw new Error('Git returned malformed commit metadata.')
+        return {
+            id: `${repository.id}:commit:${sha}`,
+            repositoryId: repository.id,
+            kind: 'commit',
+            sha,
+            url: providerRemote(repository.remote)
+                ? `https://${providerRemote(repository.remote)!.host}/${providerRemote(repository.remote)!.path}/${providerRemote(repository.remote)!.provider === 'gitlab' ? '-/commit' : 'commit'}/${sha}`
+                : undefined,
+            date,
+            author,
+            title: title.trimEnd(),
+            description,
+            branches: [],
+            files: [],
+            weeklyChangeSummary: row.summary,
+            disposition: 'inbox',
+            explicit: false,
+            deletedBranches: []
+        }
+    })
 }
 export async function commitDetails(
     repository: Repository,
@@ -452,25 +430,14 @@ export async function indexCommits(
     if (!cursor && offset) excludedTips = []
     let captured: Activity[] = []
     if (state.phase === 'body') {
+        const tips = [...groups.keys()]
         // Legacy partial snapshots restart safely; new cursors preserve the frozen source snapshot.
         if (!cursor && JSON.stringify(refs) !== JSON.stringify(previous)) {
             excludedTips = offset ? [] : [...new Set(Object.values(previous))]
             state.offset = 0
         }
         try {
-            captured = await commits(
-                repository,
-                '',
-                'history',
-                repository.base,
-                '',
-                true,
-                state.offset,
-                2000,
-                excludedTips,
-                signal,
-                [...groups.keys()]
-            )
+            captured = await commits(repository, tips, state.offset, 2000, excludedTips, signal)
         } catch (error) {
             if (
                 !excludedTips.length ||
@@ -480,9 +447,7 @@ export async function indexCommits(
                 throw error
             excludedTips = []
             state.offset = 0
-            captured = await commits(repository, '', 'history', repository.base, '', true, 0, 2000, [], signal, [
-                ...groups.keys()
-            ])
+            captured = await commits(repository, tips, 0, 2000, [], signal)
         }
         state =
             captured.length === 2000

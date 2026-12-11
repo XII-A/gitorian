@@ -43,16 +43,10 @@ export function rangeActivities(state: ActivityRangeState, start: string, end: s
 }
 
 export type ActivityDayGroup = [string, Activity[]]
-export interface ProjectBranch {
-    repositoryId: string
-    name: string
-}
 export interface ActivityFilters {
     projects?: string[]
     day?: string
-    branch?: ProjectBranch
     kind?: string
-    authors?: string[]
     search?: string
 }
 
@@ -73,10 +67,10 @@ export function projectActivityRange(state: ActivityRangeState, start: string, e
     return {
         items,
         weekCounts: { all: items.length, commit: commits, 'change-request': items.length - commits },
-        select({ projects = [], day = 'all', branch, kind = 'all', authors = [], search = '' }: ActivityFilters = {}) {
+        select({ projects = [], day = 'all', kind = 'all', search = '' }: ActivityFilters = {}) {
             const projectIds = new Set(projects)
             const matchesProject = (item: Activity) => !projectIds.size || projectIds.has(item.repositoryId)
-            // Chips describe the project/day scope, independently of branch, author, search and selected kind.
+            // Chips describe the project/day scope, independently of search and selected kind.
             const counts = { all: 0, commit: 0, 'change-request': 0 }
             for (const item of items) {
                 if (!matchesProject(item) || (day !== 'all' && dayOf(item) !== day)) continue
@@ -85,7 +79,6 @@ export function projectActivityRange(state: ActivityRangeState, start: string, e
                 counts[type]++
             }
             const source = kind === 'previous' ? (previousItems ??= rangeActivities(state, start, end, true)) : items
-            const authorTerms = authors.map((author) => author.toLowerCase())
             const query = search.toLowerCase()
             const selected: Activity[] = []
             const groups = new Map<string, Activity[]>()
@@ -93,8 +86,6 @@ export function projectActivityRange(state: ActivityRangeState, start: string, e
             for (const item of source) {
                 if (
                     !matchesProject(item) ||
-                    (branch && (item.repositoryId !== branch.repositoryId || !item.branches.includes(branch.name))) ||
-                    (authorTerms.length && !authorTerms.some((author) => item.author.toLowerCase().includes(author))) ||
                     (kind === 'previous'
                         ? !item.previousSource
                         : kind !== 'all' && (kind === 'commit' ? item.kind !== 'commit' : item.kind === 'commit')) ||
