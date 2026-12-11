@@ -113,7 +113,7 @@ export function AppUpdateNotifications() {
             id: 'app-update-ready',
             type: 'info',
             title: `Gitorian ${update.version} is ready`,
-            description: 'Update now to restart, or keep writing and update later from the header.',
+            description: 'Saves your draft and restarts.',
             duration: Infinity,
             action: { label: 'Update now', onClick: () => void installUpdate() }
         })
