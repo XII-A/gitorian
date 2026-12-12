@@ -1,0 +1,270 @@
+.dreamwalk[role='dialog'] {
+    --gutter: var(--space-6);
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: var(--background);
+    z-index: 49;
+    font-variant-numeric: tabular-nums;
+}
+body:has(.window-chrome) .dreamwalk[role='dialog'] {
+    width: calc(100% - 12px);
+    height: calc(100dvh - 12px);
+    border-radius: var(--radius-inset);
+}
+.dreamwalk > [data-arc-dialog-body] {
+    height: 100%;
+    padding: 0;
+}
+.dream-view {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: crosshair;
+    touch-action: none;
+    --focus-outline-offset: -3px;
+}
+
+.dream-message,
+.dream-pause,
+.dream-captions {
+    position: absolute;
+    inset: 0;
+}
+.dream-message {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-5);
+    gap: var(--space-2);
+}
+.dream-exit {
+    position: absolute;
+    right: var(--gutter);
+    top: var(--gutter);
+}
+.dream-captions,
+.dream-arrival,
+.dream-notice {
+    user-select: none;
+    pointer-events: none;
+    color: var(--neutral-1);
+    text-shadow:
+        0 1px 2px var(--neutral-11),
+        0 1px 6px var(--image-lightbox-backdrop),
+        0 0 14px var(--neutral-11);
+    font-size: var(--text-sm);
+    text-align: center;
+    line-height: var(--leading-body);
+}
+.dream-dot {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 4px;
+    height: 4px;
+    background: var(--neutral-0);
+    border-radius: 50%;
+    box-shadow: 0 0 2px var(--neutral-11);
+}
+.dream-dot[data-focus='true'] {
+    height: 7px;
+    width: 7px;
+    border-radius: 1px;
+    transform: translate(-50%, -50%) rotate(45deg);
+}
+.dream-caption,
+.dream-notice {
+    position: absolute;
+    bottom: 5%;
+    left: var(--gutter);
+    right: var(--gutter);
+}
+.dream-notice {
+    bottom: auto;
+    top: 8%;
+    max-width: 35rem;
+    margin-inline: auto;
+    font-size: var(--text-lg);
+}
+.dream-arrival {
+    position: absolute;
+    top: var(--space-10);
+    left: var(--space-10);
+    display: grid;
+    text-align: left;
+    font-size: var(--text-xl);
+    animation: dream-away var(--duration-considered) var(--ease-exit) 3.1s forwards;
+}
+.dream-arrival span {
+    font-size: var(--text-sm);
+}
+.dream-arrival[data-hidden='true'] {
+    visibility: hidden;
+}
+@keyframes dream-away {
+    to {
+        opacity: 0;
+    }
+}
+.dream-prompt,
+.dream-reading span,
+.dream-chart span {
+    white-space: pre-wrap;
+}
+.dream-prompt {
+    font-size: var(--text-base);
+    font-weight: 500;
+}
+.dream-intro,
+.dream-reading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2) var(--space-5);
+}
+.dream-intro {
+    margin-top: var(--space-4);
+    color: var(--neutral-3);
+}
+.dream-chart {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: center;
+}
+.dream-chart strong {
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-weight: 500;
+    font-size: var(--text-xl);
+    max-width: 38rem;
+}
+.dream-pause {
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: color-mix(in srgb, var(--background) 74%, transparent);
+    backdrop-filter: blur(7px);
+    padding: var(--space-8);
+    display: flex;
+}
+.dream-menu {
+    margin: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+    width: min(100%, 46rem);
+    gap: var(--space-10);
+    align-items: center;
+    font-size: var(--text-sm);
+}
+.dream-menu h2 {
+    font-size: var(--text-3xl);
+    margin: 0;
+    line-height: var(--leading-display);
+    letter-spacing: var(--tracking-display);
+    font-weight: 400;
+}
+.dream-menu p {
+    color: var(--text-secondary);
+    margin: var(--space-2) 0 var(--space-5);
+}
+.dream-options,
+.dream-itinerary {
+    display: grid;
+    gap: var(--space-1);
+}
+.dream-options {
+    margin-inline-start: calc(-1 * var(--space-4));
+    justify-items: start;
+}
+.dream-itinerary button {
+    justify-content: flex-start;
+    padding-inline: var(--space-3);
+}
+.dream-stop {
+    display: grid;
+    grid-template-columns: var(--space-5) 3.875rem 1fr var(--space-6);
+    align-items: center;
+    text-align: left;
+    width: min(19rem, calc(100dvw - 5rem));
+    font-weight: 400;
+    font-size: var(--text-sm);
+}
+.dream-stop > span {
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+}
+.dream-stop::before {
+    content: '';
+    display: block;
+    width: var(--space-2);
+    height: var(--space-2);
+    border: 1px solid var(--text-secondary);
+    border-radius: 50%;
+}
+.dream-stop[data-lit='true']::before {
+    background: var(--foreground);
+    border-color: var(--foreground);
+    box-shadow: 0 0 var(--space-2) var(--text-secondary);
+}
+.dream-itinerary small {
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    padding: var(--space-2) var(--space-3);
+}
+.dream-stop > span:nth-last-child(2) {
+    text-align: right;
+}
+.dream-itinerary button[aria-current] {
+    background: var(--accent-subtle);
+    font-weight: 500;
+}
+.dream-guide {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+}
+.dream-guide > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+}
+.dream-guide dd {
+    margin: 0;
+    color: var(--text-secondary);
+    text-align: right;
+}
+@media (max-width: 730px) {
+    .dream-pause {
+        padding: var(--space-5);
+    }
+    .dream-menu {
+        grid-template-columns: 1fr;
+        gap: var(--space-5);
+        width: min(100%, 22rem);
+    }
+    .dream-menu h2 {
+        font-size: var(--text-2xl);
+    }
+    .dream-arrival {
+        top: var(--space-6);
+        left: var(--space-6);
+    }
+    .dream-intro,
+    .dream-reading {
+        font-size: var(--text-xs);
+        gap: var(--space-1) var(--space-3);
+    }
+}
+@media (prefers-reduced-transparency: reduce) {
+    .dream-pause {
+        background: var(--background);
+        backdrop-filter: none;
+    }
+}

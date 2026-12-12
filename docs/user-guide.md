@@ -14,6 +14,24 @@ Local Git activity and writing do not require either integration.
 
 Add screenshots and diagrams with `/image`, clipboard paste, or file drop. PNG, JPEG, still WebP, and self-contained SVG are supported up to 5 MB and 40 million pixels per image (10 files at a time). Images save locally and remain available offline. Write a caption directly below an image; it also supplies alternative text and the Notion caption. Image actions appear in its upper corner, with a compact menu for small images. Click an image for a lightbox with zoom, navigation, and download controls. Drops show an insertion guide, imports show a skeleton, and failures clear the placeholder with an error toast. Finish or cancel image imports before publishing. Templates support the same images.
 
+## Explore your week in 3D
+
+Choose **Explore in 3D** in the Weekly Hub or command palette to start Dreamwalk. Each door leads to another day of the selected week. If you selected a day in the Hub, you start there. You can explore the whole week without changing your timeline filters.
+
+Click once to look around with the mouse. Walk with **WASD**, hold **Shift** to run and press **M** for sound. Aim at a keepsake and press **E** to read it or put it back. Use **A** and **D** to browse activities grouped together. Press **F** to see changed files and a short patch excerpt when available, or **O** to open the activity in Workspace.
+
+Press **C** to revisit the activities you’ve read as stars. Use **Tab** to pause and choose **Wake up** to return to the Hub. Your stars last for this visit.
+
+<details>
+<summary>Preview Dreamwalk with a sample week</summary>
+
+| Explore a day                                                                              | Read an activity                                                                           |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| ![Glowing jellyfish above a flooded street](images/dreamwalk/drowned-district.png)         | ![A railway ticket lists the files changed by a commit](images/dreamwalk/ticket.png)       |
+| ![A folded offering under a mask among red flowers](images/dreamwalk/orchard-of-masks.png) | ![A projector shows a commit message above rows of red seats](images/dreamwalk/cinema.png) |
+
+</details>
+
 ## Updates
 
 Updates download in the background while you write. Once ready, a toast and an icon with a white dot appear in the hub and writing workspace. Choose **Update now** to save your writing, install and restart, or dismiss the toast and use the header icon later. Quitting normally does not install an update.

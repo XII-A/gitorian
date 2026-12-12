@@ -129,8 +129,14 @@
     font-size: var(--text-sm);
     margin: 0;
 }
+.weekly-hub[data-dreaming] .hub-header-sky {
+    display: none;
+}
 .hub-hero-action {
     margin-top: var(--space-5);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
 }
 .hub-section-heading {
     min-height: var(--control-height-sm);

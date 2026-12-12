@@ -35,6 +35,7 @@ const connectionMode = mode === 'notion'
 if (
     ![
         'doctor',
+        'dreamwalk',
         'citations',
         'notion',
         'onboarding',
@@ -53,7 +54,7 @@ if (
     process.argv.length !== 3
 ) {
     console.error(
-        'Usage: pnpm verify doctor | citations | notion | onboarding | onboarding-disclosure | inspector-tabs | pr-week | line-statistics | window-chrome | activity-counts | publishing | hub-dialog | app-updates | activity-filters | activity-days (run pnpm build first)'
+        'Usage: pnpm verify doctor | dreamwalk | citations | notion | onboarding | onboarding-disclosure | inspector-tabs | pr-week | line-statistics | window-chrome | activity-counts | publishing | hub-dialog | app-updates | activity-filters | activity-days (run pnpm build first)'
     )
     process.exit(1)
 }
@@ -165,6 +166,16 @@ if (mode === 'doctor') {
                 readFileSync(join(root, 'tools/onboarding-disclosure-journey.mjs'))
             )
         for (const file of [
+            ...(mode === 'dreamwalk'
+                ? [
+                      ...readdirSync(join(root, 'src/renderer/dreamwalk')).map(
+                          (name) => 'src/renderer/dreamwalk/' + name
+                      ),
+                      'src/renderer/activity-label.ts',
+                      'tools/dreamwalk-models.py',
+                      'tests/dreamwalk.test.ts'
+                  ]
+                : []),
             'src/renderer/ActivityDays.tsx',
             'src/renderer/ActivityFilterStrip.tsx',
             'src/renderer/activity-filter-strip.css',
@@ -479,6 +490,28 @@ if (mode === 'doctor') {
                                     ]
                                   : []
         ).every((file) => existsSync(join(output, file)))
+        if (mode === 'dreamwalk')
+            report.evidenceRetained = [
+                'actions.jsonl',
+                'journey.json',
+                'hub.png',
+                ...Array.from({ length: 7 }, (_, i) => `day-${i + 1}.png`),
+                'details.png',
+                'changes.png',
+                'threshold.png',
+                'projection-6.png',
+                'train.png',
+                'return-ticket.png',
+                'window.png',
+                'constellation.png',
+                'from-palette.png',
+                'narrow.png',
+                'long-title.png',
+                'recovery.png',
+                'quiet-week.png',
+                'quiet-train.png',
+                'workspace.png'
+            ].every((file) => existsSync(join(output, file)))
         if (mode === 'pr-week')
             report.evidenceRetained = [
                 'hub-boundary.png',

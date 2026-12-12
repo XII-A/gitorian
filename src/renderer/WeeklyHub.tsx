@@ -19,6 +19,7 @@ import {
     GitCommitHorizontal,
     Layers,
     ListChecks,
+    MoonStar,
     PencilLine,
     RefreshCw,
     Settings
@@ -52,6 +53,9 @@ import { ActivityRow } from './ActivityRow'
 import { ActivityHover } from './ActivityHover'
 import { ActivityDayFilter, ActivityDayRows, useActivityDays } from './ActivityDays'
 import { HubActivityDialog, type HubActivityDialogHandle } from './HubActivityDialog'
+import { Dreamwalk, type DreamSession } from './dreamwalk/Dreamwalk'
+import { isPullRequest } from './pull-request'
+import { createJourney } from './dreamwalk/journey'
 import { HeaderAtmosphere } from './HeaderAtmosphere'
 import './hub.css'
 import { offsetDay, journalWeek, weekEntryAction } from './hub-model'
@@ -417,6 +421,19 @@ export function WeeklyHub({
         [projection, projects, dayFilter.day, tab]
     )
     const dayGroups = selection.groups
+    const [dream, setDream] = useState<DreamSession>()
+    const explore = useRef<HTMLButtonElement>(null)
+    const canExplore = onboarding.visibility && !showSetup
+    const awaitingHistory =
+        (!items.length && loadingWeek) || (state.activityPage?.since === start && !!state.activityPage.next)
+    const startDream = () =>
+        setDream({
+            journey: createJourney(start, projection.select().groups, dayFilter.day),
+            repositories: repositorySummary.byId,
+            timezone: state.settings.timezone,
+            restoreId: state.restoreId,
+            onOpen: (item) => onActivity(item, isPullRequest(item) ? start : undefined)
+        })
     const period = `${formatDate(start)} – ${formatDate(end, { month: 'short', day: 'numeric', year: 'numeric' })}`
     const row = (item: Activity, connected: boolean) => (
         <ActivityRow
@@ -549,7 +566,7 @@ export function WeeklyHub({
             scrollbars="scrolling"
             fade={0}
         >
-            <main className="weekly-hub hub-thread">
+            <main className="weekly-hub hub-thread" data-dreaming={dream ? true : undefined}>
                 <a className="hub-skip" href="#hub-content">
                     Skip to weekly overview
                 </a>
@@ -665,6 +682,26 @@ export function WeeklyHub({
                         </p>
                         <div className="hub-hero-action">
                             <Button onClick={openEntry}>{entry.label} →</Button>
+                            {canExplore && (
+                                <Tooltip
+                                    content={
+                                        awaitingHistory
+                                            ? 'Loading activity for this week'
+                                            : 'Take a first-person walk through all seven days'
+                                    }
+                                    side="bottom"
+                                >
+                                    <Button
+                                        ref={explore}
+                                        variant="secondary"
+                                        loading={awaitingHistory}
+                                        onClick={startDream}
+                                    >
+                                        <MoonStar size={17} aria-hidden="true" />
+                                        Explore in 3D
+                                    </Button>
+                                </Tooltip>
+                            )}
                         </div>
                     </header>
 
@@ -806,6 +843,16 @@ export function WeeklyHub({
                             icon: <PencilLine size={16} aria-hidden="true" />,
                             run: openEntry
                         },
+                        ...(canExplore && !awaitingHistory
+                            ? [
+                                  {
+                                      label: 'Explore in 3D',
+                                      icon: <MoonStar size={16} aria-hidden="true" />,
+                                      run: startDream,
+                                      restoreFocus: true
+                                  }
+                              ]
+                            : []),
                         {
                             label: 'Previous entries',
                             icon: <BookOpen size={16} aria-hidden="true" />,
@@ -875,6 +922,7 @@ export function WeeklyHub({
                         return url ? () => void run({ type: 'open', url }) : undefined
                     }}
                 />
+                <Dreamwalk session={dream} onWake={() => setDream(undefined)} trigger={explore} />
                 <HubActivityDialog
                     week={start}
                     ref={detailDialog}

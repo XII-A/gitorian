@@ -8,6 +8,17 @@ In a populated week, click a day bar twice and confirm the day chip and rows fil
 
 Run `pnpm verify citations` for Hub command palette scrolling. With more results than fit, open Ctrl/Cmd+K, use Down Arrow to reach the last result, then use Home and End. Check that each selected row is fully visible outside the scroll fades and that focus stays in search.
 
+## Dreamwalk
+
+After building and running `pnpm verify doctor`, run `pnpm verify dreamwalk`. The disposable journal has 23 activities across seven days, then an empty week. Keep Electron in the foreground for pointer capture. Review the day, message, changes, projection, train, controls and narrow captures. Require a passing journey, exit zero and removal of the scratch profile.
+
+- Choose **Explore in 3D** on the Hub. Click once and move the mouse without dragging. Turn with the arrow keys or tilt with Page Up and Page Down. Use WASD and Shift to walk and run. Walk through the forward gate with unread records still on Monday. It should lead straight to Tuesday. Check the different floors, architecture and objects on all seven days using 1–7 or the pause menu.
+- Aim at an object. E picks it up and puts it back. A and D change records in a group. F turns it over to show changed files and, for commits, a patch excerpt when available. Use the wheel or Up and Down for longer text. Check the theater screen and the surrounding TVs after a read. No Hub detail dialog should appear.
+- M turns sound on. Hold a ticket for longer than a musical phrase, switch messages and read changes. The window should remain audible as new notes begin. Muting and waking should stop sound.
+- N finds unseen work. Looking alone adds no star. C displays this visit’s constellation. A or D chooses a star, E returns to its record and C returns to the room. Read something in each place to unlock the night train. Board from the passenger or the pause menu. Check that the ticket and windows recall the first choice from each day. Use a window to return.
+- Tab pauses. Escape closes a record or chart first. Check controls, keyboard focus and mouse release and recapture. With reduced motion, idle frames should match and keyboard turning should work. After forcing WebGL context loss, Try again should restore the day, stars and train access.
+- Filter by day and type. Use Ctrl/Cmd+K to start a fresh walk. Expect the selected day with all 23 activities available. **Wake up** should restore filter focus, rows and journal counts. In the empty week, all seven keepsakes should say “No activity” and unlock the train without adding any records. Return to the populated week and use **Open in workspace** while reading a request. Confirm the inspector selects it.
+
 ## Missing local repositories
 
 Build, import a disposable Git repository and move its folder to simulate an unavailable source.
