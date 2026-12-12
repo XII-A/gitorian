@@ -13,6 +13,7 @@ Use `pnpm build` and `pnpm verify doctor` before desktop review. Follow [the ski
 - [Window chrome](window-chrome.md): thin Windows frame, hover/focus reveal, native drag bounds, window actions, reduced motion, and workspace navigation.
 - [Repository import](repository-import.md) covers discovery, cancellation, selection, resuming tracking and persisted side effects.
 - [Weekly activity](weekly-activity.md) covers refresh, unavailable sources, retry and activity filters.
+- [Dreamwalk](weekly-activity.md#dreamwalk) covers the Hub’s optional first-person week, in-world messages and changes, mouse look, audio continuity, night train and graphics recovery. Run `pnpm verify dreamwalk`.
 - [Writing](writing.md) covers entry creation, editing, autosave, recovery, citations, clipboard and history.
 - [App updates](app-updates.md): `pnpm verify app-updates` covers real background downloads, writing responsiveness, toast/header actions and checkpoint recovery. `node tools/verify-update-install.mjs` proves a real unsigned NSIS installation/restart in a disposable product/profile.
 - [Inspecting changes](inspecting-changes.md): hub details, workspace inspector, file filtering, pop-out, and docking.

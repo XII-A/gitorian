@@ -375,6 +375,10 @@ app.on('browser-window-created', (_, window) => {
                     'Pinned filters missed the optical center, chip spacing or focus clearance: ' +
                         JSON.stringify(pinned)
                 )
+            // showInactive can leave the Hub unfocused after the workspace reload.
+            // Chromium then scrolls the sticky chips to their original layout position on Tab.
+            window.webContents.debugger.attach()
+            await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
             const pinnedTop = await js(`document.querySelector('.hub-filter-chip').focus({preventScroll:true});
                 document.querySelector('.hub-scroll').firstElementChild.scrollTop`)
             key('Tab')
@@ -541,7 +545,6 @@ app.on('browser-window-created', (_, window) => {
             await js(`document.querySelector('.hub-filter-dock').style.width=''`)
             await interruptScroll(false)
             const dockedInset = (await js(dockGeometry)).typesX
-            window.webContents.debugger.attach()
             try {
                 await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
                     features: [

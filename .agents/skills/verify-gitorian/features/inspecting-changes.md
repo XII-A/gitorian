@@ -17,6 +17,8 @@ Open activity details, review changed files and diffs, and move a read-only refe
 
 ## How to get to it (user POV)
 
+In [Dreamwalk](weekly-activity.md#dreamwalk), aim at a keepsake and press E. F turns between the message and its changes. A commit with a text patch should show real added and removed lines. Verify that switching records during a read cannot replace the new message with a late response. E puts the object down. O or **Open in workspace** from the pause menu follows the selected activity. The Hub detail dialog stays closed throughout the walk.
+
 Click a hub activity to open its detail dialog. Use the hub writing CTA and select activity for the workspace inspector. From the inspector use Pop out diff; Dock back to workspace returns the reference.
 
 ## Driving it with Electron
