@@ -1,5 +1,5 @@
 import { renderEmoji } from './provider-emoji'
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react'
 import { ArrowRight, ExternalLink, GitCommitHorizontal, GitPullRequest } from 'lucide-react'
 import { type Activity, type State } from '../shared/model'
 import { Button, GhostButtonLink } from './components/arc/button/button'
@@ -22,12 +22,14 @@ export interface HubActivityDialogHandle {
 export function HubActivityDialog({
     state,
     week,
+    overview,
     onActivity,
     ref
 }: {
     state: State
     onActivity: (activity: Activity, week?: string) => void
     week: string
+    overview: RefObject<HTMLDivElement | null>
     ref: Ref<HubActivityDialogHandle>
 }) {
     const [isOpen, setIsOpen] = useState(false)
@@ -38,6 +40,16 @@ export function HubActivityDialog({
     const [attempt, setAttempt] = useState(0)
     const loadedDetails = useRef(new Map<string, Activity>())
     const returnFocus = useRef<HTMLElement | null>(null)
+    useLayoutEffect(() => {
+        const viewport = overview.current
+        if (!isOpen || !viewport) return
+        // The modal blocks new input, but Chromium can deliver pending scroll steps after focus moves.
+        const top = viewport.scrollTop
+        const holdPosition = () => viewport.scrollTo({ top, behavior: 'instant' })
+        holdPosition()
+        viewport.addEventListener('scroll', holdPosition)
+        return () => viewport.removeEventListener('scroll', holdPosition)
+    }, [isOpen, overview])
     const preparation = useRef({ state, selected })
     preparation.current = { state, selected }
     useEffect(() => {
@@ -151,7 +163,7 @@ export function HubActivityDialog({
                 }
                 onCloseAutoFocus={(event) => {
                     event.preventDefault()
-                    returnFocus.current?.focus()
+                    returnFocus.current?.focus({ preventScroll: true })
                 }}
                 aria-describedby={undefined}
                 headerContent={

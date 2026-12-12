@@ -90,7 +90,6 @@
 }
 .pr-week .activity-row-node {
     position: relative;
-    z-index: 1;
     background: var(--surface);
 }
 .pr-week-hub .activity-row-node {
@@ -101,13 +100,8 @@
     font-weight: 400;
 }
 @media (hover: hover) and (pointer: fine) {
-    .pr-week :is(a, button):hover {
-        --activity-node-border: var(--border-strong);
-        background: var(--surface-muted);
+    .pr-week :is(a, button).pr-week-row {
         cursor: pointer;
-    }
-    .pr-week .activity-hover :is(a, button):hover {
-        background: transparent;
     }
 }
 .pr-week :is(a, button):focus-visible {

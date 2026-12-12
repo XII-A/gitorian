@@ -386,6 +386,7 @@ export function WeeklyHub({
     const projects = projectFilter.ids
     const [tab, setTab] = useState<'all' | 'commit' | 'change-request'>('all')
     const detailDialog = useRef<HubActivityDialogHandle>(null)
+    const overview = useRef<HTMLDivElement>(null)
     const { refresh, refreshLabel, refreshing: busy } = useActivityRefresh(run, start, end, state.settings.timezone)
     const loadingWeek = useWeekHistory(state, run, start)
     const repositories = state.repositories
@@ -541,7 +542,13 @@ export function WeeklyHub({
         </div>
     )
     return (
-        <ScrollArea className="hub-scroll" label="Weekly overview" scrollbars="scrolling" fade={0}>
+        <ScrollArea
+            className="hub-scroll"
+            label="Weekly overview"
+            viewportRef={overview}
+            scrollbars="scrolling"
+            fade={0}
+        >
             <main className="weekly-hub hub-thread">
                 <a className="hub-skip" href="#hub-content">
                     Skip to weekly overview
@@ -868,7 +875,13 @@ export function WeeklyHub({
                         return url ? () => void run({ type: 'open', url }) : undefined
                     }}
                 />
-                <HubActivityDialog week={start} ref={detailDialog} state={state} onActivity={onActivity} />
+                <HubActivityDialog
+                    week={start}
+                    ref={detailDialog}
+                    overview={overview}
+                    state={state}
+                    onActivity={onActivity}
+                />
             </main>
         </ScrollArea>
     )
