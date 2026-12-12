@@ -239,6 +239,28 @@ app.once('browser-window-created', (_, win) => {
             entry.searchParams.set('week', week)
             await win.loadURL(entry.href)
             await wait(row(title))
+            // Deliver pending native scroll travel after the click, while the dialog takes focus.
+            await js(`(${row(opening.title)}).addEventListener('click', event => {
+                const viewport = event.currentTarget.closest('[role="region"]')
+                window.hubOffsets = [viewport.scrollTop]
+                const sample = () => {
+                    if (viewport.scrollTop !== window.hubOffsets.at(-1)) window.hubOffsets.push(viewport.scrollTop)
+                    window.hubFrame = requestAnimationFrame(sample)
+                }
+                requestAnimationFrame(() => {
+                    viewport.scrollTo({top:0, behavior:'smooth'})
+                    sample()
+                })
+            }, {once:true})`)
+            await click(row(opening.title))
+            await wait(el('.pr-week-hub'))
+            await shot('hub-scrolled-pr')
+            for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
+            await wait(
+                `document.activeElement === (${row(opening.title)}) && !document.querySelector('.hub-detail-dialog')`
+            )
+            const hubOffsets = await js('cancelAnimationFrame(window.hubFrame); window.hubOffsets')
+            assert.ok(hubOffsets[0] > 0 && hubOffsets.every((top) => top === hubOffsets[0]), JSON.stringify(hubOffsets))
             await click(row(title))
             // Deny fixture links before Chromium can dispatch them to the system browser.
             const requests = []
@@ -364,14 +386,21 @@ app.once('browser-window-created', (_, win) => {
             }
             const traceGlide = async (surface, reduced = false) => {
                 // Start sampling on the native pointer move so the first frame is retained.
+                const idleBorder = await js(
+                    "getComputedStyle(document.querySelector('a.pr-week-row .activity-row-node')).borderColor"
+                )
                 await js(`document.querySelector('a.pr-week-row').addEventListener('pointermove', () => {
                     window.glideFrames = new Promise(resolve => {
                         const pill = document.querySelector('.pr-week .activity-hover-highlight')
                         const target = document.querySelector('a.pr-week-row')
+                        const node = target.querySelector('.activity-row-node')
                         const frames = []
                         const sample = () => {
-                            frames.push(pill.getBoundingClientRect().y - target.getBoundingClientRect().y)
-                            if (frames.length > 1 && Math.abs(frames.at(-1)) < 0.5 || frames.length >= 100) resolve(frames)
+                            const bounds = pill.getBoundingClientRect()
+                            const offset = bounds.y - target.getBoundingClientRect().y
+                            frames.push({offset, gap: node.getBoundingClientRect().top - bounds.bottom,
+                                border: getComputedStyle(node).borderColor})
+                            if (frames.length > 1 && Math.abs(offset) < 0.5 || frames.length >= 100) resolve(frames)
                             else requestAnimationFrame(sample)
                         }
                         requestAnimationFrame(sample)
@@ -381,7 +410,11 @@ app.once('browser-window-created', (_, win) => {
                     `(${el(remote)}).getBoundingClientRect().y - (${el(local)}).getBoundingClientRect().y`
                 )
                 const point = await move(remote)
-                const offsets = await js('window.glideFrames')
+                const frames = await js('window.glideFrames')
+                const offsets = frames.map((frame) => frame.offset)
+                for (const frame of frames) {
+                    if (frame.gap > 1) assert.equal(frame.border, idleBorder, JSON.stringify(frame))
+                }
                 assert.ok(Math.abs(offsets.at(-1)) < 0.5, JSON.stringify(offsets))
                 const hasIntermediate = offsets.some((d) => Math.abs(d) > 1 && Math.abs(d) < distance - 1)
                 assert.equal(hasIntermediate, !reduced, JSON.stringify(offsets))
@@ -761,6 +794,7 @@ app.once('browser-window-created', (_, win) => {
                         passed: true,
                         timezone: state.settings.timezone,
                         interactions,
+                        hubOffsets,
                         glideChecks,
                         capturedCommits: [collaborator, latest].map(({ sha, title, author, date, contextOnly }) => ({
                             sha,

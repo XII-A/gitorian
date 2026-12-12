@@ -8,8 +8,7 @@ import {
 } from 'lucide-react'
 import { localDate, type Activity, type State } from '../shared/model'
 import type { ReactNode } from 'react'
-import { motion } from 'motion/react'
-import { useRowHover } from './use-row-hover'
+import { ActivityHover } from './ActivityHover'
 import { activityProvider } from './activity-details'
 import { offsetDay } from './hub-model'
 import { capturedRequestCommits, changeRequestContext } from './pull-request'
@@ -40,12 +39,10 @@ interface Entry {
 }
 
 function LifecycleList({ children }: { children: ReactNode }) {
-    const { root, style, handlers } = useRowHover(':is(a, button).pr-week-row', children)
     return (
-        <div className="activity-hover" ref={root} {...handlers}>
-            <motion.span className="activity-hover-highlight" style={style} aria-hidden="true" />
+        <ActivityHover rowSelector=":is(a, button).pr-week-row">
             <ol className="pr-week-list">{children}</ol>
-        </div>
+        </ActivityHover>
     )
 }
 

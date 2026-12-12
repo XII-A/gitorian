@@ -4,8 +4,14 @@ import { motion } from 'motion/react'
 import { useRowHover } from './use-row-hover'
 
 /** One moving surface for the whole activity column, including its day groups. */
-export function ActivityHover({ children }: { children: ReactNode }) {
-    const { root, style, handlers } = useRowHover('.activity-row', children)
+export function ActivityHover({
+    children,
+    rowSelector = '.activity-row'
+}: {
+    children: ReactNode
+    rowSelector?: string
+}) {
+    const { root, style, handlers } = useRowHover(rowSelector, children)
     const { x, y, width, height, opacity } = style
     const dirty = useRef(true)
     const clipId = useId()
@@ -18,7 +24,7 @@ export function ActivityHover({ children }: { children: ReactNode }) {
         const bounds = root.current.getBoundingClientRect()
         const viewport = root.current.closest('[role="region"]')?.getBoundingClientRect()
         const paths = { neutral: '', merged: '' }
-        for (const row of root.current.querySelectorAll<HTMLButtonElement>('.activity-row')) {
+        for (const row of root.current.querySelectorAll<HTMLElement>(rowSelector)) {
             // Selected rows own their strong border. Painting the moving stroke over
             // that border doubles its antialiased edge at fractional coordinates.
             if (row.getAttribute('aria-pressed') === 'true' || row.closest('[inert]')) continue
@@ -34,6 +40,8 @@ export function ActivityHover({ children }: { children: ReactNode }) {
             const kind = row.dataset.kind === 'merged' ? 'merged' : 'neutral'
             paths[kind] +=
                 `M${cx - radius},${cy}a${radius},${radius} 0 1 0 ${radius * 2},0a${radius},${radius} 0 1 0 ${-radius * 2},0 `
+            // Only activity rows have split connectors. The lifecycle rail runs behind opaque nodes.
+            if (!row.classList.contains('activity-row')) continue
             for (const pseudo of ['::before', '::after']) {
                 const style = getComputedStyle(row, pseudo)
                 if (style.content === 'none' || style.content === 'normal') continue
@@ -48,7 +56,7 @@ export function ActivityHover({ children }: { children: ReactNode }) {
         setTimeline((previous) =>
             previous.neutral === paths.neutral && previous.merged === paths.merged ? previous : paths
         )
-    }, [root])
+    }, [root, rowSelector])
 
     useLayoutEffect(() => {
         dirty.current = true
@@ -110,7 +118,7 @@ export function ActivityHover({ children }: { children: ReactNode }) {
                     event.pointerType !== 'touch' &&
                     window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
                     dirty.current &&
-                    (event.target as HTMLElement).closest('.activity-row')
+                    (event.target as Element).closest(rowSelector)
                 )
                     measureTimeline()
                 handlers.onPointerMove(event)
