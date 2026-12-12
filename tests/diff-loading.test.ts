@@ -6,10 +6,14 @@ const patch = (name: string) =>
 
 it('shares a pending preparation and returns exact source from both files', async () => {
     const text = patch('first.ts') + patch('second.ts')
-    const first = loadDiff(text)
-    const second = loadDiff(text)
-    expect(second).toBe(first)
-    const files = await first
+    const [files, concurrent, other] = await Promise.all([
+        loadDiff(text),
+        loadDiff(text),
+        loadDiff(patch('other.ts'), 'background')
+    ])
+    // Coalescing leaves the second preparation slot available for another file.
+    expect(other.map((file) => file.name)).toEqual(['other.ts'])
+    expect(concurrent).toEqual(files)
     expect(files.map(({ name, additionLines }) => [name, additionLines])).toEqual([
         ['first.ts', ['new\n']],
         ['second.ts', ['new\n']]

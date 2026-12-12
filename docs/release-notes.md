@@ -1,6 +1,6 @@
 # Release description template
 
-Use this guide when creating or updating a release description. Write the finished description in `.github/release-notes.md`; the release workflow copies that file into the draft release.
+Write the description in [the draft notes](../.github/release-notes.md). The [release workflow](../.github/workflows/release.yml) copies them to GitHub.
 
 ## Writing rules
 
@@ -8,7 +8,7 @@ Use this guide when creating or updating a release description. Write the finish
 - Keep at most six change bullets in total. Combine related changes and choose the changes that matter most to someone using the app.
 - Write one short sentence per bullet using familiar words. Describe what someone can do or what works better.
 - Keep implementation details, PR numbers, test results, and maintainer tasks in development documentation.
-- End with supported machines and one installation instruction. Match the operating systems, architectures, and exact installer filenames to the release assets. `.exe` is for Windows; use the appropriate installer format if other operating systems are added.
+- End with supported machines and one installation instruction. Match the operating systems, architectures, and exact installer filenames to the release assets. Use the exact Windows installer name.
 - Replace every placeholder and check each claim against the changes included in this version. Use the release title for the version number.
 
 ## Copy and fill in
@@ -32,21 +32,13 @@ Use this guide when creating or updating a release description. Write the finish
 
 Download and run `[installer filename]` from **Assets** below to install Gitorian.
 
-See the [installation details](https://github.com/XII-A/gitorian#downloads) for unsigned installer warnings and checksums.
+See the [installation details](https://github.com/XII-A/gitorian#downloads) for unsigned installer warnings.
 ```
 
 ## Maintainer verification
 
-Before publishing, download and test the exact draft assets on a disposable account or machine. Record the release tag, tested Windows version, actions, results, and anything untested under `.ai-docs/verification/`.
+From `main`, run [Verify exact draft assets](../.github/workflows/verify-draft-release.yml) with the unpublished tag after upload. The hosted Windows runner checks the attached installer against `SHA256SUMS` and the update feed, verifies installation, app version, Git activity and diffs, writing after restart, backup round-trip and uninstall. The driver refuses personal desktops and existing profiles.
 
-- Validate the installer against the attached `SHA256SUMS`.
-- Install, launch, and confirm the displayed app version.
-- Import a disposable Git repository and inspect activity and a diff.
-- Write a draft, restart the app, and confirm it persists.
-- Export and import a backup using disposable journal data.
-- Test GitHub and Notion if claiming those integrations were verified. External publishing requires explicit authorization.
-- Verify uninstall behavior.
+Review the `exact-draft-verification` artifact, including the Windows version, screenshots, persisted writing and unchanged installer hash. Record any gaps under `.ai-docs/verification/`. Test provider integrations separately before claiming live verification. External publishing requires explicit authorization.
 
-Publish the same verified draft manually. Keep verification evidence separate from the release description. Do not rebuild or replace tested assets. Draft downloads require repository write access; do not grant write access merely to share an installer.
-
-The manual **Verify exact draft assets** workflow performs the installer, packaged-app, local Git/diff, writing restart, backup round-trip, and uninstall checks on a fresh hosted Windows runner. Run it from `main` with the unpublished tag after draft upload. It downloads that draft's attached assets and checks SHA256SUMS and the update-feed SHA512 before installing. Review the retained `exact-draft-verification` artifact, including `run.json`, Windows version, screenshots, persisted writing and unchanged installer hash, before publishing. The workflow never publishes and does not verify live provider integrations. Its driver refuses personal desktops and runners with an existing Gitorian installation or profile.
+Publish the same verified draft manually. Never rebuild or replace tested assets. Keep verification evidence separate from the description. Draft downloads require repository write access. Do not grant it just to share an installer.

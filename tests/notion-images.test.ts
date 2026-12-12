@@ -1,4 +1,4 @@
-import { journalState, seedJournal, editPublication } from './database-fixtures'
+import { backupState, editBackup } from './database-fixtures'
 import { DurabilityError } from '../src/main/durability-error'
 import { HttpError, TransportError } from '../src/main/http'
 import { run } from './effect-fixtures'
@@ -169,17 +169,17 @@ async function setup() {
         createdAt: page.created_time
     }
     await store.setDestination(save.destination)
-    const seeded = await journalState(store)
-    seeded.drafts.push({
-        version: 1,
-        id: 'draft',
-        week: '2026-10-19',
-        title: save.title,
-        body: save.body,
-        selections: [],
-        updatedAt: save.createdAt
+    await editBackup(store, (state) => {
+        state.drafts.push({
+            version: 1,
+            id: 'draft',
+            week: '2026-10-19',
+            title: save.title,
+            body: save.body,
+            selections: [],
+            updatedAt: save.createdAt
+        })
     })
-    await seedJournal(store, seeded)
     const secrets = new Map<string, string>()
     const runtime = ManagedRuntime.make(
         journalLayer({
@@ -204,7 +204,7 @@ async function setup() {
         store,
         id,
         bytes,
-        save: async () => (await journalState(store)).saves.at(-1)!,
+        save: async () => (await store.publications()).at(-1)!,
         notion,
         publishing,
         dbPath,
@@ -215,9 +215,9 @@ async function setup() {
 }
 it('uploads once for repeated images and round-trips bytes/descriptions through temporary URLs', async () => {
     const app = await setup()
-    const original = structuredClone((await journalState(app.store)).drafts[0].body)
+    const original = (await app.store.draft('draft'))!.body
     await run(app.publishing.publish('draft'))
-    const entry = (await journalState(app.store)).entries[0]
+    const entry = (await backupState(app.store)).entries[0]
     expect(entry.body).toEqual(original)
     expect(app.requests.filter((request) => request.url.endsWith('/send'))).toHaveLength(1)
     expect((await app.save()).imageUploads?.[app.id]).toBeDefined()
@@ -226,13 +226,13 @@ it('uploads once for repeated images and round-trips bytes/descriptions through 
     expect(app.downloaded).toHaveLength(2)
     expect((await app.save()).body).toEqual(original)
     expect(app.requests.every((request) => request.headers.get('Notion-Version') === '2025-09-03')).toBe(true)
-    await editPublication(app.store, (save) => {
-        save.status = 'unknown'
+    await editBackup(app.store, (state) => {
+        state.saves.at(-1)!.status = 'unknown'
     })
     await run(app.publishing.reconcile((await app.save()).id))
-    expect((await journalState(app.store)).entries[0].id).toBe('page')
-    await editPublication(app.store, (save) => {
-        save.status = 'unknown'
+    expect((await backupState(app.store)).entries[0].id).toBe('page')
+    await editBackup(app.store, (state) => {
+        state.saves.at(-1)!.status = 'unknown'
     })
     app.remote.wrongImage = true
     await expect(run(app.publishing.reconcile((await app.save()).id))).rejects.toThrow('differs')
@@ -242,12 +242,9 @@ it('finds a complete image-bearing page after a lost create response without dup
     app.remote.loseCreate = true
     await expect(run(app.publishing.publish('draft'))).rejects.toThrow()
     expect((await app.save()).entryId).toBeUndefined()
-    const restoredSave = structuredClone(await app.save())
-    await editPublication(app.store, (save) => {
-        Object.assign(save, restoredSave)
-    })
-    await run(app.publishing.reconcile(restoredSave.id))
-    expect((await journalState(app.store)).entries[0].id).toBe('page')
+    await app.store.restore(await app.store.export())
+    await run(app.publishing.reconcile((await app.save()).id))
+    expect((await backupState(app.store)).entries[0].id).toBe('page')
     expect(app.requests.filter((request) => request.url.endsWith('/pages') && request.method === 'POST')).toHaveLength(
         1
     )
@@ -255,13 +252,10 @@ it('finds a complete image-bearing page after a lost create response without dup
 it('preflights expired image uploads before deleting existing writing during an update', async () => {
     const app = await setup()
     await run(app.publishing.publish('draft'))
-    await editPublication(app.store, (save) => {
+    await editBackup(app.store, (state) => {
+        const save = state.saves.at(-1)!
         save.status = 'unknown'
-    })
-    await editPublication(app.store, (save) => {
         save.updateExisting = true
-    })
-    await editPublication(app.store, (save) => {
         save.imageUploads![app.id].expiresAt = new Date(0).toISOString()
     })
     app.remote.failUpload = true
@@ -276,8 +270,8 @@ it('preflights expired image uploads before deleting existing writing during an 
 it('represents unsupported remote media explicitly and never confirms it as the expected image', async () => {
     const app = await setup()
     await run(app.publishing.publish('draft'))
-    await editPublication(app.store, (save) => {
-        save.status = 'unknown'
+    await editBackup(app.store, (state) => {
+        state.saves.at(-1)!.status = 'unknown'
     })
     app.remote.download = 'unsupported'
     const entry = await run(app.notion.refreshEntry('page'))
@@ -297,12 +291,13 @@ it.each(['network', 'server'] as const)(
         expect(failure).toBeInstanceOf(kind === 'network' ? TransportError : HttpError)
         if (failure instanceof HttpError) expect(failure.status).toBe(500)
         if (failure instanceof TransportError) expect(failure.cause).toBeInstanceOf(Error)
-        expect((await journalState(app.store)).saves[0].status).toBe('failed')
-        expect((await journalState(app.store)).saves[0].error).toContain('page has not been changed')
+        const failed = await app.save()
+        expect(failed.status).toBe('failed')
+        expect(failed.error).toContain('page has not been changed')
         app.remote.networkUpload = false
         app.remote.failUpload = false
         await run(app.publishing.publish('draft'))
-        expect((await journalState(app.store)).saves.at(-1)?.status).toBe('confirmed')
+        expect((await app.save()).status).toBe('confirmed')
     }
 )
 it('preserves an image checkpoint durability failure before page dispatch', async () => {
@@ -316,11 +311,11 @@ it('preserves an image checkpoint durability failure before page dispatch', asyn
         )
         const failure = await run(app.publishing.publish('draft')).catch((error: unknown) => error)
         expect(failure).toBeInstanceOf(DurabilityError)
-        expect((await journalState(app.store)).saves[0].status).toBe('failed')
+        expect((await app.save()).status).toBe('failed')
         expect(app.requests.some((request) => request.url.endsWith('/pages'))).toBe(false)
         db.exec('DROP TRIGGER reject_image_checkpoint')
         await run(app.publishing.publish('draft'))
-        expect((await journalState(app.store)).saves.at(-1)?.status).toBe('confirmed')
+        expect((await app.save()).status).toBe('confirmed')
     } finally {
         db.close()
     }

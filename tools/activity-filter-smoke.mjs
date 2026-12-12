@@ -1,3 +1,4 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { tsImport } from 'tsx/esm/api'
 import { seedJournal } from './seed-journal.mjs'
@@ -99,7 +100,7 @@ app.on('browser-window-created', (_, window) => {
                 if (await js(source)) return
                 await new Promise((done) => setTimeout(done, 25))
             }
-            throw new Error(`Keyboard filter check timed out: ${source}`)
+            throw new Error(`Activity filter check timed out: ${source}`)
         }
         const key = (keyCode) => {
             window.webContents.sendInputEvent({ type: 'keyDown', keyCode })
@@ -230,7 +231,7 @@ app.on('browser-window-created', (_, window) => {
             )
             result.scrollbarHidesAfterHover = true
             writeFileSync(join(output, 'actions.jsonl'), JSON.stringify(result) + '\n')
-            writeFileSync(join(output, 'journey.json'), JSON.stringify(result, null, 2))
+            if (!result.passed) throw new Error('Workspace filter checks failed. See actions.jsonl')
             await window.webContents.executeJavaScript(
                 `document.querySelector('.ws-frame').style.gridTemplateColumns='480px minmax(0, 1fr) 320px';document.querySelector('.ws-activity-filters').style.width='';document.querySelector('.activity-filter-viewport').scrollLeft=0`
             )
@@ -298,10 +299,14 @@ app.on('browser-window-created', (_, window) => {
             await wait(`!!document.querySelector('.hub-header-sky canvas[data-ready]')`)
             await js(`window.skyCanvasBeforeScroll=document.querySelector('.hub-header-sky canvas')`)
             const dockGeometry = `(${measureHubDock.toString()})()`
-            const sampleDock = () =>
+            const sampleDock = (scrollTop) =>
                 js(`(async () => {
-                const measure = ${measureHubDock.toString()}
+                const dock = document.querySelector('.hub-filter-dock')
+                const view = document.querySelector('.hub-scroll').firstElementChild
+                const geometry = ${measureHubDock.toString()}
+                const measure = () => ({ ...geometry(), scroll: view.scrollTop, pinned: dock.hasAttribute('data-stuck') })
                 const frames = [measure()]
+                ${scrollTop === undefined ? '' : `view.scrollTop = ${scrollTop}`}
                 const until = performance.now() + 1000
                 do {
                     await new Promise(requestAnimationFrame)
@@ -540,7 +545,6 @@ app.on('browser-window-created', (_, window) => {
             if (!skyResume.retainedCanvas) throw new Error('Sky scroll return recreated the WebGL canvas')
             await js(`document.querySelector('.hub-filter-dock').style.width=''`)
             await interruptScroll(false)
-            const dockedInset = (await js(dockGeometry)).typesX
             window.webContents.debugger.attach()
             try {
                 await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
@@ -549,22 +553,34 @@ app.on('browser-window-created', (_, window) => {
                         { name: 'prefers-reduced-transparency', value: 'reduce' }
                     ]
                 })
+                // Let the media change reach React and its new intersection observer before scrolling.
+                await wait(`matchMedia('(prefers-reduced-motion: reduce)').matches &&
+                    matchMedia('(prefers-reduced-transparency: reduce)').matches &&
+                    getComputedStyle(document.querySelector('.hub-filter-glass')).backdropFilter === 'none'`)
+                await js(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`)
+                const dockedInset = (await js(dockGeometry)).typesX
+                if (dockedInset <= 0.1) throw new Error('The reduced-motion check must start with the filters pinned')
                 const reduced = {}
                 for (const [direction, scrollTop, endpoint] of [
                     ['release', 0, 0],
                     ['pin', 900, dockedInset]
                 ]) {
-                    const travel = sampleDock()
-                    await js(`document.querySelector('.hub-scroll').firstElementChild.scrollTop=${scrollTop}`)
-                    const insets = (await travel).map((f) => f.typesX)
+                    const frames = await sampleDock(scrollTop)
+                    const insets = frames.map((f) => f.typesX)
                     reduced[direction] = insets
                     if (
+                        frames.at(-1).pinned !== (direction === 'pin') ||
                         Math.abs(insets.at(-1) - endpoint) > 0.1 ||
                         insets.some((x) => Math.min(Math.abs(x), Math.abs(x - dockedInset)) > 0.1)
-                    )
-                        throw new Error(
-                            'Reduced motion must snap between resting and optical endpoints: ' + JSON.stringify(insets)
+                    ) {
+                        writeFileSync(
+                            join(output, 'hub-reduced-failure.json'),
+                            JSON.stringify({ direction, endpoint, frames }, null, 2)
                         )
+                        throw new Error(
+                            `Reduced motion must snap to the ${direction} endpoint. See hub-reduced-failure.json`
+                        )
+                    }
                 }
                 reduced.blur = await js(`getComputedStyle(document.querySelector('.hub-filter-glass')).backdropFilter`)
                 if (reduced.blur !== 'none') throw new Error('Reduced transparency retained the glass blur')
@@ -612,12 +628,17 @@ app.on('browser-window-created', (_, window) => {
             key('Escape')
             await wait(`!document.querySelector('[data-floating]')`)
             await js(chartButton('developer-docs') + '.click()')
-            await js(`document.querySelector('.hub-timeline').style.minHeight='1200px'`)
+            await wait(`document.querySelector('.project-filter button')?.title==='All projects'`)
+            // Reset while the wide viewport still owns the scroll position. Resizing first can clamp the
+            // old scroll and skip the sentinel before the narrow jump under test has even started.
+            await js(`document.querySelector('.hub-timeline').style.minHeight='1200px'
+                document.querySelector('.hub-scroll').firstElementChild.scrollTop=0`)
+            await wait(`document.querySelector('.hub-scroll').firstElementChild.scrollTop===0 &&
+                !document.querySelector('.hub-filter-dock[data-stuck]')`)
             window.setMinimumSize(0, 0)
             window.setContentSize(356, 700)
-            await js(`document.querySelector('.hub-scroll').firstElementChild.scrollTop=0`)
             await wait(
-                `!document.querySelector('.hub-filter-dock').hasAttribute('data-stuck') && !!document.querySelector('.hub-filter-dock .activity-filter-arrow')`
+                `innerWidth===356 && !document.querySelector('.hub-filter-dock').hasAttribute('data-stuck') && !!document.querySelector('.hub-filter-dock .activity-filter-arrow')`
             )
             await js(`(()=>{const v=document.querySelector('.hub-scroll').firstElementChild
                 const top=document.querySelector('.hub-filter-sentinel').getBoundingClientRect().top
@@ -635,29 +656,38 @@ app.on('browser-window-created', (_, window) => {
             )
                 throw new Error('Overflow must use the entire column and hide the divider: ' + JSON.stringify(overflow))
             writeFileSync(join(output, 'hub-overflow-geometry.json'), JSON.stringify(overflow, null, 2))
+            writeFileSync(join(output, 'journey.json'), JSON.stringify(result, null, 2))
             console.info(JSON.stringify(result))
-            if (result.passed) window.close()
-            else app.exit(1)
+            window.close()
         } catch (error) {
             console.error(error)
+            writeFileSync(
+                join(output, 'journey.json'),
+                JSON.stringify({ passed: false, error: String(error) }, null, 2)
+            )
             writeFileSync(
                 join(output, 'focus-diagnostic.json'),
                 JSON.stringify(
                     await js(
-                        `({active:document.activeElement?.outerHTML, controls:Array.from(document.querySelectorAll('[role="combobox"]')).map(n=>({name:n.getAttribute('aria-labelledby'),expanded:n.getAttribute('aria-expanded'),title:n.title,focused:n===document.activeElement, inToolbar:!!n.closest('.activity-filter-strip')}))})`
+                        `({active:document.activeElement?.outerHTML, width:innerWidth, height:innerHeight,
+                            scroll:document.querySelector('.hub-scroll')?.firstElementChild?.scrollTop,
+                            pinned:!!document.querySelector('.hub-filter-dock[data-stuck]'),
+                            sentinel:document.querySelector('.hub-filter-sentinel')?.getBoundingClientRect().top,
+                            arrows:document.querySelectorAll('.hub-filter-dock .activity-filter-arrow').length,
+                            controls:Array.from(document.querySelectorAll('[role="combobox"]')).map(n=>({name:n.getAttribute('aria-labelledby'),expanded:n.getAttribute('aria-expanded'),title:n.title,focused:n===document.activeElement, inToolbar:!!n.closest('.activity-filter-strip')}))})`
                     ),
                     null,
                     2
                 )
             )
             writeFileSync(join(output, 'failure.png'), (await window.webContents.capturePage()).toPNG())
-            app.exit(1)
+            finishSmoke(false)
         }
     })
 })
 setTimeout(() => {
     console.error('Activity filter smoke test timed out')
-    app.exit(1)
+    finishSmoke(false)
 }, 90000).unref()
 const { sampleState } = await tsImport('../tests/workspace-fixture.ts', import.meta.url)
 const fixture = sampleState('2026-10-05')

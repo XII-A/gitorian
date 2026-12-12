@@ -1,15 +1,16 @@
+import { waitForRenderer, waitForDiffLine } from './wait-for-renderer.mjs'
+import { finishSmoke } from './smoke-exit.mjs'
 import { tsImport } from 'tsx/esm/api'
 import { journalFixtureBackup } from './seed-journal.mjs'
 import { app, BrowserWindow, dialog, nativeTheme } from 'electron'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const directory = process.env.GITORIAN_VERIFY_STATE
     ? join(process.env.GITORIAN_VERIFY_STATE, 'profile')
-    : mkdtempSync(join(tmpdir(), 'gitorian-desktop-'))
+    : process.env.GITORIAN_SMOKE_PROFILE
 app.setPath('userData', directory)
 const { sampleState } = await tsImport('../tests/workspace-fixture.ts', import.meta.url)
 const fixtureBackup = join(directory, 'workspace-fixture.json')
@@ -54,9 +55,7 @@ for (const name of process.env.INSPECTOR_TABS_ONLY === '1' ? [] : ['first-projec
     }
 }
 const pause = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds))
-const tabEvidence =
-    process.env.GITORIAN_VERIFY_OUTPUT ?? resolve('.ai-docs/verification', `inspector-tabs-${Date.now()}`)
-mkdirSync(tabEvidence, { recursive: true })
+const tabEvidence = process.env.GITORIAN_VERIFY_OUTPUT
 const tabObservations = []
 async function checkInspectorTabs(window, surface) {
     let passed = true
@@ -77,6 +76,7 @@ async function checkInspectorTabs(window, surface) {
             window.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
             window.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
         }
+        if (value === 'diff') await waitForDiffLine(window, 'BASE_DELAY_MS')
         await pause(650)
         const observation = await window.webContents.executeJavaScript(`(() => {
             const tab = document.querySelector(${JSON.stringify(selector)})
@@ -102,13 +102,14 @@ async function checkInspectorTabs(window, surface) {
     console.info(JSON.stringify({ surface, underlineTabs: passed, evidence: tabEvidence }))
     return passed
 }
-const waitForElement = async (window, selector) => {
-    for (let attempt = 0; attempt < 50; attempt++) {
-        if (await window.webContents.executeJavaScript(`!!document.querySelector(${JSON.stringify(selector)})`)) return
-        await pause(100)
-    }
-    throw new Error(`Element did not become ready: ${selector}`)
-}
+const waitForElement = (window, selector) =>
+    window.webContents.executeJavaScript(
+        `(${waitForRenderer})(() => document.querySelector(${JSON.stringify(selector)}), ${JSON.stringify(selector)})`
+    )
+const waitForSave = (window) =>
+    window.webContents.executeJavaScript(
+        `(${waitForRenderer})(() => document.querySelector('.ws-writing-footer [role="status"]')?.textContent.includes('Saved on this device'), 'the draft save acknowledgement')`
+    )
 let checking = false
 app.on('browser-window-created', (_, window) => {
     if (process.env.INSPECTOR_TABS_ONLY !== '1') window.show = () => window.hide()
@@ -153,6 +154,11 @@ app.on('browser-window-created', (_, window) => {
                 if (!reference) throw new Error('The native diff window did not open')
                 await waitForElement(reference, '[aria-label="Dock back to workspace"]')
                 const referenceDefaultsToDetails = await detailsFirst(reference)
+                const referenceIsReadOnly = await reference.webContents.executeJavaScript(`(async () => {
+                    if (!document.querySelector('.ws-reference') || document.querySelector('.ws-inspector-footer, .ws-reference-note')) return false
+                    try { await window.journal.invoke({type:'newDraft',week:'2026-10-05'}); return false }
+                    catch(error) { return String(error).includes('read-only') }
+                })()`)
                 writeFileSync(
                     join(tabEvidence, 'reference-initial-details.png'),
                     (await reference.webContents.capturePage()).toPNG()
@@ -171,6 +177,7 @@ app.on('browser-window-created', (_, window) => {
                     detached &&
                     workspaceDefaultsToDetails &&
                     referenceDefaultsToDetails &&
+                    referenceIsReadOnly &&
                     reference.isDestroyed() &&
                     (await window.webContents.executeJavaScript(
                         `!!document.querySelector('[aria-label="Pop out diff"]')`
@@ -180,6 +187,7 @@ app.on('browser-window-created', (_, window) => {
                     JSON.stringify({
                         workspaceDefaultsToDetails,
                         referenceDefaultsToDetails,
+                        referenceIsReadOnly,
                         docked,
                         detached,
                         passed,
@@ -187,15 +195,19 @@ app.on('browser-window-created', (_, window) => {
                     })
                 )
                 console.info(JSON.stringify({ docked, detached, passed, evidence: tabEvidence }))
-                app.exit(passed ? 0 : 1)
+                finishSmoke(passed)
                 return
             }
+            await waitForElement(window, '[aria-label="Dismiss setup"]')
+            await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Dismiss setup"]').click()`)
+            await waitForElement(window, '.hub-overview-panel')
             const originalFolderPicker = dialog.showOpenDialog
             dialog.showOpenDialog = () =>
                 new Promise((resolve) =>
                     setTimeout(() => resolve({ canceled: false, filePaths: [repositoryFolder] }), 650)
                 )
             const settingsResult = await window.webContents.executeJavaScript(`(async () => {
+                const until = ${waitForRenderer}
                 document.querySelector('[aria-label="Open settings"]').click()
                 await new Promise(resolve => setTimeout(resolve, 150))
                 const importProgress=[]
@@ -232,7 +244,9 @@ app.on('browser-window-created', (_, window) => {
                 const selectTab = label => Array.from(document.querySelectorAll('.settings [role="tab"]')).find(tab=>tab.textContent===label).dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))
                 selectTab('Connections')
                 await new Promise(resolve=>setTimeout(resolve,100))
-                const noDisconnectedAction = !Array.from(document.querySelectorAll('.settings button')).some(button=>button.textContent.includes('Disconnect'))
+                const actions = Array.from(document.querySelectorAll('.settings button:not(:disabled)')).filter(button=>!button.closest('[inert],[aria-hidden=true]'))
+                const noDisconnectedAction = actions.some(button=>button.getAttribute('aria-label')?.startsWith('Connect ')) &&
+                    !actions.some(button=>(button.getAttribute('aria-label') || button.textContent.trim()).startsWith('Disconnect'))
                 selectTab('Preferences')
                 await new Promise(resolve=>setTimeout(resolve,100))
                 const timezoneSelect = !!document.querySelector('.settings input[role="combobox"]')
@@ -242,17 +256,14 @@ app.on('browser-window-created', (_, window) => {
                 await new Promise(resolve=>setTimeout(resolve,100))
                 const refreshNumberField = Number(refreshField.getAttribute('aria-valuenow'))===previousRefresh+1 && refreshField.getAttribute('aria-valuemin')==='0' && refreshField.getAttribute('aria-valuemax')==='1440'
                 document.querySelector('.settings [aria-label="Close dialog"]').click()
-                await new Promise(resolve=>setTimeout(resolve,150))
+                await until(() => document.querySelector('[role="alertdialog"]') && document.activeElement.textContent === 'Keep editing', 'discard confirmation with Keep editing focused')
                 const confirmation=document.querySelector('[role="alertdialog"]')
-                const unsavedCloseGuard=!!confirmation && document.activeElement.textContent==='Keep editing'
+                const unsavedCloseGuard=document.activeElement.textContent==='Keep editing'
                 Array.from(confirmation.querySelectorAll('button')).find(button=>button.textContent==='Keep editing').click()
-                  // Hidden smoke windows can retain an invisible exit node until the next paint.
-                  for (let attempt=0;attempt<20 && document.querySelector('[role="alertdialog"][data-state="open"]');attempt++)
-                    await new Promise(resolve=>setTimeout(resolve,50))
-                  const keepEditingPreservesChanges=!!document.querySelector('.settings') && !document.querySelector('[role="alertdialog"][data-state="open"]') && Number(refreshField.getAttribute('aria-valuenow'))===previousRefresh+1
-                  if (!keepEditingPreservesChanges) throw new Error(JSON.stringify({settings:!!document.querySelector('.settings'),confirmation:!!document.querySelector('[role="alertdialog"]'),confirmationState:document.querySelector('[role="alertdialog"]')?.getAttribute('data-state'),opacity:document.querySelector('[role="alertdialog"]')&&getComputedStyle(document.querySelector('[role="alertdialog"]')).opacity,refresh:refreshField.getAttribute('aria-valuenow'),expected:previousRefresh+1}))
-                document.querySelector('.settings [aria-label="Close dialog"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}))
-                await new Promise(resolve=>setTimeout(resolve,150))
+                await until(() => !document.querySelector('[role="alertdialog"]'), 'the discard dialog to close')
+                const keepEditingPreservesChanges = !!document.querySelector('.settings') && Number(refreshField.getAttribute('aria-valuenow'))===previousRefresh+1
+                document.querySelector('.settings [aria-label="Close dialog"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}))
+                await until(() => document.querySelector('[role="alertdialog"]'), 'Escape to reopen the discard dialog')
                 const unsavedEscapeGuard=!!document.querySelector('[role="alertdialog"]')
                 Array.from(document.querySelector('[role="alertdialog"]').querySelectorAll('button')).find(button=>button.textContent==='Discard changes').click()
                 await new Promise(resolve=>setTimeout(resolve,200))
@@ -269,8 +280,9 @@ app.on('browser-window-created', (_, window) => {
                 const settingsViewport = document.querySelector('.settings-scroll [role="region"]')
                 const beforeMenu = {height:settingsViewport.clientHeight,scroll:settingsViewport.scrollHeight,top:settingsViewport.scrollTop}
                 document.querySelector('.settings input[role="combobox"]').click()
-                await new Promise(resolve=>setTimeout(resolve,100))
-                const timezoneMenu = document.querySelector('[role="region"][aria-label="Timezone options"] [role="listbox"]')
+                const options = '[role="region"][aria-label="Timezone options"] [role="listbox"]'
+                await until(() => document.querySelector(options), 'the timezone options list')
+                const timezoneMenu = document.querySelector(options)
                 const timezoneUsesOwnScrollArea = !!timezoneMenu?.closest('[role="region"][aria-label="Timezone options"]') && !document.querySelector('.settings').contains(timezoneMenu)
                 const timezoneMotionOwnsAnimation = getComputedStyle(timezoneMenu.closest('[data-side]')).transitionDuration==='0s' && getComputedStyle(timezoneMenu.closest('[data-side]')).animationName==='none'
                 Array.from(timezoneMenu.querySelectorAll('[role="option"]')).find(option=>option.textContent==='UTC').click()
@@ -297,20 +309,13 @@ app.on('browser-window-created', (_, window) => {
             })()`)
             dialog.showOpenDialog = originalFolderPicker
             const result = await window.webContents.executeJavaScript(`(async () => {
+                const until = ${waitForRenderer}
                 const before = await window.journal.invoke({type:'state'})
                 const opensOnHub = !!document.querySelector('.hub-topbar')
                 const hubProjectChip=document.querySelector('.hub-filter-scope .project-filter [role="combobox"]')?.textContent.includes('All projects')
                 const hubUsesArcChart=!!document.querySelector('.hub-chart [role="slider"]')
                 document.querySelector('[aria-label="Refresh activity"]').click()
-                for(let attempt=0;attempt<100&&!document.querySelector('.hub-activity');attempt++)
-                    await new Promise(resolve=>setTimeout(resolve,50))
-                // Measure dialog-only rendering after the asynchronous refresh settles.
-                for(let attempt=0;attempt<100;attempt++) {
-                    await new Promise(resolve=>setTimeout(resolve,50))
-                    const state=(await window.journal.invoke({type:'state'})).state
-                    if(Object.values(state.acquisition??{}).every(status=>status.status!=='running'&&!status.windowEnd)
-                        && document.querySelector('.acquisition-status summary')?.textContent.includes('Activity is up to date')) break
-                }
+                await until(() => document.querySelector('.hub-activity') && !document.querySelector('[aria-label="Refresh activity"][aria-busy="true"]'), 'activity after refreshing')
                 let dialogDateFormats=0
                 const originalFormatter=Intl.DateTimeFormat
                 Intl.DateTimeFormat=new Proxy(originalFormatter,{construct(target,args){dialogDateFormats++;return Reflect.construct(target,args)}})
@@ -359,35 +364,34 @@ app.on('browser-window-created', (_, window) => {
                 // Hidden Electron windows may pause horizontal animation; the vertical escape remains observable.
                 const hubFileFilterStaysInTrackAfterShrink=rowsBeforeFilter===20&&scrollBeforeFilter>50&&filesViewport.scrollTop<scrollBeforeFilter&&maxVerticalJump<2&&document.querySelectorAll('.hub-detail-files > li').length===1
                 if(!hubFileFilterStaysInTrackAfterShrink) throw new Error(JSON.stringify({failure:'File filter indicator escapes its track when the scroll offset clamps',rowsBeforeFilter,scrollBeforeFilter,scrollAfterFilter:filesViewport.scrollTop,maxVerticalJump}))
-                document.querySelector('.hub-detail-dialog [aria-label="Close dialog"]').click()
-                await new Promise(resolve=>setTimeout(resolve,250))
-                document.querySelector('.hub-hero-action button').click()
-                await new Promise(resolve => setTimeout(resolve, 150))
+                document.querySelector('.hub-detail-footer button').click()
+                await until(() => document.querySelector('.ws-inspector') && document.querySelector('[aria-label="Journal breadcrumb"]'), 'opening the selected activity in Workspace')
                 const workspaceImplemented = !!document.querySelector('.ws-frame') && document.querySelector('.writing-workspace').dataset.layout === 'three-panes' && !document.querySelector('.variant-picker')
                 const noDraftCreated = (await window.journal.invoke({type:'state'})).state.drafts.length === before.state.drafts.length
                 document.querySelector('[aria-label="Journal breadcrumb"] button[data-label="Hub"]').click()
-                await new Promise(resolve => setTimeout(resolve, 100))
+                await until(() => document.querySelector('.hub-hero-action button'), 'the Hub writing action')
                 const returnsToHub = !!document.querySelector('.hub-topbar')
                 document.querySelector('.hub-hero-action button').click()
-                await new Promise(resolve => setTimeout(resolve, 100))
-                Array.from(document.querySelectorAll('button')).find(button => button.textContent.includes('Start this week')).click()
-                await new Promise(resolve => setTimeout(resolve, 200))
+                await until(() => document.querySelector('[aria-label="Journal body"][contenteditable="true"]'), 'an editable draft from the Hub writing action')
                 document.querySelector('[aria-label="Journal body"]').focus()
                 const newEntryUsesTemplate=document.querySelector('[aria-label="Journal body"]').textContent.includes('Template reflection.') && !!document.querySelector('[aria-label="Journal body"] h2')
                 return {opensOnHub,hubProjectChip,hubUsesArcChart,hubDialogKeepsListIdle,hubDialogArcScroll,hubDialogDimBackdrop,cachedHubDetailsOpenImmediately,hubFileFilterStaysInTrackAfterShrink,workspaceImplemented,noDraftCreated,returnsToHub,newEntryUsesTemplate,node:typeof require,version:before.state.version}
             })().catch(error => ({failure:String(error),stack:error.stack,text:document.body.innerText}))`)
             if ('failure' in result) throw new Error(JSON.stringify(result))
             Object.assign(result, settingsResult)
-            await window.webContents.insertText('The draft survives a restart.')
-            await pause(700)
+            await window.webContents.insertText('The draft survives a reload.')
+            await window.webContents.executeJavaScript(
+                `(${waitForRenderer})(() => document.querySelector('.ws-writing-footer [role="status"]')?.textContent.startsWith('Saving'), 'the new edit to start saving')`
+            )
+            await waitForSave(window)
             result.draftSaved = await window.webContents.executeJavaScript(
-                `(async () => JSON.stringify((await window.journal.invoke({type:'state'})).state.drafts[0].body).includes('The draft survives a restart.'))()`
+                `(async () => JSON.stringify((await window.journal.invoke({type:'state'})).state.drafts[0].body).includes('The draft survives a reload.'))()`
             )
             const base = window.webContents.getURL().split('?')[0]
             await window.loadURL(base + '?workspace=true')
             await waitForElement(window, '[aria-label="Journal body"]')
             result.draftRecovered = await window.webContents.executeJavaScript(
-                `document.querySelector('[aria-label="Journal body"]').textContent.includes('The draft survives a restart.')`
+                `document.querySelector('[aria-label="Journal body"]').textContent.includes('The draft survives a reload.')`
             )
             result.disconnectedWritingReady = await window.webContents.executeJavaScript(
                 `document.querySelector('[aria-label="Journal body"]').getAttribute('contenteditable') === 'true' && !document.querySelector('.ws-paper').textContent.includes('Your writing stays here.') && !document.querySelector('.ws-writing-footer').textContent.includes('Connect Notion') && !document.querySelector('.ws-publish button')`
@@ -400,11 +404,14 @@ app.on('browser-window-created', (_, window) => {
             })()`)
             await window.loadURL(base + '?workspace=true')
             await waitForElement(window, '[aria-label="Journal body"]')
-            await pause(250)
+            await waitForSave(window)
             result.interruptedSaveRecovered = await window.webContents.executeJavaScript(
                 `document.querySelector('[aria-label="Journal body"]').textContent.includes('Recovered an interrupted save.')`
             )
             await restoreWorkspaceFixture(window)
+            // Keep the filtered list scrollable independently of the host display size.
+            window.unmaximize()
+            window.setContentSize(1400, 680)
             await window.loadURL(base + '?workspace=true&week=2026-10-05')
             await waitForElement(window, '.ws-activity-row')
             await window.webContents.executeJavaScript("document.querySelector('.ws-activity-row').click()")
@@ -465,63 +472,32 @@ app.on('browser-window-created', (_, window) => {
                 await new Promise(resolve => setTimeout(resolve, 400))
                 return !document.querySelector('.activity-day-popover[data-state="open"]')
             })()`)
-            await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Pop out diff"]').click()`)
-            await pause(600)
-            const reference = BrowserWindow.getAllWindows().find((candidate) =>
-                candidate.webContents.getURL().includes('reference=activity')
-            )
-            if (!reference) throw new Error('The native diff window did not open')
-            await waitForElement(reference, '.ws-inspector-footer button')
-            await reference.webContents.executeJavaScript(
-                `document.querySelector('.ws-inspector [role="tab"][data-value="diff"]').click()`
-            )
-            await waitForElement(reference, '.diff')
-            result.nativeDiffWindow = await reference.webContents.executeJavaScript(
-                `!!document.querySelector('.ws-reference') && document.querySelector('.diff').textContent.includes('BASE_DELAY_MS')`
-            )
-            result.referenceIsReadOnly = await reference.webContents.executeJavaScript(
-                `(async () => { try { await window.journal.invoke({type:'newDraft',week:'2026-10-05'}); return false } catch(error) { return String(error).includes('read-only') } })()`
-            )
-            await reference.webContents.executeJavaScript(
-                `Array.from(document.querySelectorAll('button')).find(button => button.textContent.includes('Cite in entry')).click()`
-            )
-            await pause(400)
-            result.secondWindowCitation = await window.webContents.executeJavaScript(
-                `document.querySelector('[aria-label="Journal body"]').textContent.includes('Retry failed sync batches with backoff')`
-            )
-            result.citationWithoutHeaderNotice = await window.webContents.executeJavaScript(
-                `!document.querySelector('.ws-action-notice')`
-            )
-            result.noReferenceNotes = await reference.webContents.executeJavaScript(
-                `!document.querySelector('.ws-reference-note') && !Array.from(document.querySelectorAll('button')).some(button => button.textContent.includes('Add note')) && document.querySelector('.ws-inspector-footer [role="status"]').textContent.includes('Added to your entry.')`
-            )
-            result.fixtureDraftCountStable = await window.webContents.executeJavaScript(
-                `(async () => (await window.journal.invoke({type:'state'})).state.drafts.length === ${realDraftsBefore})()`
-            )
-            await reference.webContents.executeJavaScript(
-                `document.querySelector('[aria-label="Dock back to workspace"]').click()`
-            )
-            await pause(250)
-            result.dockedBack =
-                reference.isDestroyed() &&
-                (await window.webContents.executeJavaScript(`!!document.querySelector('[aria-label="Pop out diff"]')`))
+            // Detached tabs and read-only access are covered by the inspector-tabs journey.
+            await waitForElement(window, '.ws-inspector-footer button:not(:disabled)')
+            result.citationInDraft = await window.webContents.executeJavaScript(`(async () => {
+                const title = document.querySelector('.ws-activity-row[aria-pressed=true] .activity-row-title').textContent.trim()
+                document.querySelector('.ws-inspector-footer button').click()
+                await (${waitForRenderer})(() => document.querySelector('[aria-label="Journal body"]').textContent.includes(title), 'citation in the draft')
+                return !document.querySelector('.ws-action-notice') && (await window.journal.invoke({type:'state'})).state.drafts.length === ${realDraftsBefore}
+            })()`)
             Object.assign(
                 result,
                 await window.webContents.executeJavaScript(`(() => {
                 const frame = document.querySelector('.ws-frame').getBoundingClientRect()
-                const buttons = Array.from(document.querySelectorAll('.ws-topbar button'))
+                const content = document.querySelector('#root').getBoundingClientRect()
                 return {
-                    fillsViewport: frame.left === 0 && Math.abs(frame.right - innerWidth) < 1 && Math.abs(frame.bottom - innerHeight) < 1,
+                    fillsContentArea: Math.abs(frame.left - content.left) < 1 && Math.abs(frame.right - content.right) < 1 && Math.abs(frame.bottom - content.bottom) < 1,
                     cleanWritingSurface: !document.querySelector('.ws-writing-bar') && !document.querySelector('.ws-review-footer'),
                     fixtureHasNoPublishing: !document.querySelector('.ws-publish button'),
                     matchingPaneFooters: document.querySelector('.ws-writing-footer').getBoundingClientRect().height === document.querySelector('.ws-inspector-footer').getBoundingClientRect().height,
                     // The hidden smoke window pauses Motion; inspect the date mount while the visible preview verifies the trigger.
                     centeredDatePicker: Math.abs((document.querySelector('.ws-date').getBoundingClientRect().left + document.querySelector('.ws-date').getBoundingClientRect().right) / 2 - innerWidth / 2) < 1,
                     compactHeader: document.querySelector('.ws-topbar').getBoundingClientRect().height <= 60,
-                    keyboardScrollablePanes: ['.ws-activity-scroll','.ws-paper-scroll','.ws-diff-scroll'].every(selector => document.querySelector(selector+' [role="region"]')?.tabIndex === 0)
+                    keyboardScrollablePanes: ['.ws-activity-scroll','.ws-paper-scroll','.ws-inspector-scroll'].every(selector => document.querySelector(selector+' [role="region"]')?.tabIndex === 0)
                 }
             })()`)
             )
+            await waitForSave(window)
             passed = Object.entries(result).every(([key, value]) =>
                 key === 'node' ? value === 'undefined' : key === 'version' ? value === 1 : value === true
             )
@@ -529,26 +505,16 @@ app.on('browser-window-created', (_, window) => {
         } catch (error) {
             console.error(error)
         }
-        app.exit(passed ? 0 : 1)
+        finishSmoke(passed)
     })
-})
-app.on('will-quit', () => {
-    // Check the absolute temporary target before removing smoke-test data on Windows.
-    const target = resolve(directory)
-    if (!target.startsWith(resolve(tmpdir()) + '\\') || !target.includes('gitorian-desktop-')) return
-    try {
-        rmSync(target, { recursive: true, force: true })
-    } catch {
-        /* Chromium may retain its user-data lock until exit. */
-    }
 })
 setTimeout(() => {
     console.error('Desktop workspace smoke test timed out')
-    app.exit(1)
+    finishSmoke(false)
 }, 30000).unref()
 import(pathToFileURL(resolve('out/main/index.js')).href).catch(
     /** @param {unknown} error */ (error) => {
         console.error(error)
-        app.exit(1)
+        finishSmoke(false)
     }
 )

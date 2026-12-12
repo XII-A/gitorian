@@ -97,7 +97,7 @@ it('supplies diff defaults for older journals without saved diff preferences', a
     }
 })
 
-it('merges independent diff choices and protects them from stale settings saves across restart', async () => {
+it('preserves independent diff choices and the destination across a stale settings save and restart', async () => {
     const { database, root } = await open()
     const stale = database.config.settings
     try {
@@ -106,6 +106,7 @@ it('merges independent diff choices and protects them from stale settings saves 
             database.saveDiffPreferences({ detachedSplit: false, originalIndentation: true }),
             database.saveDiffPreferences({ showLineCounts: false, fileList: 'list', order: 'changes' })
         ])
+        await database.setDestination({ kind: 'page', id: 'new', titleProperty: 'Name', dateProperty: '' })
         await database.saveSettings({ ...stale, refreshMinutes: 0 })
     } finally {
         await database.close()
@@ -122,6 +123,7 @@ it('merges independent diff choices and protects them from stale settings saves 
             order: 'changes'
         })
         expect(reopened.config.settings.refreshMinutes).toBe(0)
+        expect(reopened.config.settings.destination?.id).toBe('new')
     } finally {
         await reopened.close()
     }
@@ -241,17 +243,6 @@ it('rejects an invalid restore atomically and fences commands from the previous 
     }
 })
 
-it('keeps account identity and destination authoritative when a stale preferences form saves', async () => {
-    const { database } = await open()
-    try {
-        const stale = database.config.settings
-        await database.setDestination({ kind: 'page', id: 'new', titleProperty: 'Name', dateProperty: '' })
-        await database.saveSettings({ ...stale, refreshMinutes: 0 })
-        expect(database.config.settings.destination?.id).toBe('new')
-    } finally {
-        await database.close()
-    }
-})
 it('finds old unlinked entries in bounded history without sending document bodies in summaries', async () => {
     const { database } = await open()
     try {

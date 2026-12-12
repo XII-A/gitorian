@@ -1,4 +1,3 @@
-import { journalState } from './database-fixtures'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import { http } from 'msw'
 import { setupServer } from 'msw/node'
@@ -102,9 +101,9 @@ it('persists deduplicated images outside state and restores image backups', asyn
         store = await JournalDatabase.open(path)
         expect(Buffer.from((await store.image(id))!.bytes)).toEqual(bytes)
         await store.restore(backup)
-        expect(imageIds((await journalState(store)).settings.template)).toEqual([id])
+        expect(imageIds(store.config.settings.template)).toEqual([id])
         expect(Buffer.from((await store.image(id))!.bytes)).toEqual(bytes)
-        const oldEpoch = (await journalState(store)).restoreId
+        const oldEpoch = store.generation
         await store.restore(JSON.stringify({ backupVersion: 3, state: initialState(), images: [] }))
         expect(await store.image(id)).toBeUndefined()
         await expect(store.importImage(bytes, oldEpoch)).rejects.toThrow('restored')
@@ -122,8 +121,8 @@ it('validates references and hashes before restore and rolls back image and stat
             ...store.config.settings,
             template: { type: 'doc', content: [{ type: 'image', attrs: { assetId: id, alt: '' } }] }
         })
-        const before = await journalState(store)
-        const backup = JSON.parse(await store.export())
+        const before = JSON.parse(await store.export())
+        const backup = structuredClone(before)
         backup.images[0].id = 'a'.repeat(64)
         await expect(store.restore(JSON.stringify(backup))).rejects.toThrow('Invalid')
         backup.images = []
@@ -132,11 +131,11 @@ it('validates references and hashes before restore and rolls back image and stat
         await expect(
             store.restore(JSON.stringify({ backupVersion: 3, state: initialState(), images: [] }))
         ).rejects.toThrow('could not be saved')
-        expect(await journalState(store)).toEqual(before)
+        expect(JSON.parse(await store.export())).toEqual(before)
         expect(await store.image(id)).toBeDefined()
         db.exec('DROP TRIGGER reject_restore')
         const reopened = await JournalDatabase.open(path)
-        expect(imageIds((await journalState(reopened)).settings.template)).toEqual([id])
+        expect(imageIds(reopened.config.settings.template)).toEqual([id])
         await reopened.close()
     } finally {
         db.close()

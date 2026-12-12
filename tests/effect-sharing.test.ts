@@ -1,8 +1,7 @@
 import { deferred } from './deferred'
-import { journalState } from './database-fixtures'
 import { Deferred, Effect, Exit, Fiber, Scope } from 'effect'
 import { expect, it } from 'vitest'
-import { journal, workspace } from './fixtures'
+import { journal, remoteWorkspace, workspace } from './fixtures'
 import { run } from './effect-fixtures'
 import { makeSharedRequests } from '../src/main/shared-requests'
 
@@ -52,7 +51,7 @@ it.each(['refresh', 'import'] as const)(
             await run(Scope.close(a, Exit.void))
             if (kind === 'refresh') {
                 await run(app.service.refresh())
-                expect((await journalState(app.store)).lastRefreshAttempt).toBeUndefined()
+                expect(app.store.config.lastRefreshAttempt).toBeUndefined()
             } else {
                 await expect(run(app.service.importRepositories(scan!.repositoryScan!.id, paths))).rejects.toThrow(
                     'suspended'
@@ -61,10 +60,10 @@ it.each(['refresh', 'import'] as const)(
             await run(Scope.close(b, Exit.void))
             if (kind === 'refresh') {
                 await run(app.service.refresh())
-                expect((await journalState(app.store)).lastRefreshAttempt).toBeDefined()
+                expect(app.store.config.lastRefreshAttempt).toBeDefined()
             } else {
                 await run(app.service.importRepositories(scan!.repositoryScan!.id, paths))
-                expect((await journalState(app.store)).repositoryImport?.status).toBe('done')
+                expect(app.store.config.repositoryImport?.status).toBe('done')
             }
         } finally {
             await run(Scope.close(a, Exit.void))
@@ -74,7 +73,7 @@ it.each(['refresh', 'import'] as const)(
     }
 )
 it('acknowledges background refresh only after source admission is visible', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace()
     const entered = deferred<undefined>()
     const gate = deferred<undefined>()
     try {

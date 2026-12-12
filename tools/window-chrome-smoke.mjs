@@ -1,3 +1,4 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { tsImport } from 'tsx/esm/api'
 import { seedJournal } from './seed-journal.mjs'
 import { app, screen } from 'electron'
@@ -30,7 +31,7 @@ delete process.env.ELECTRON_RENDERER_URL
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 setTimeout(() => {
     console.error('Window chrome smoke timed out')
-    app.exit(1)
+    finishSmoke(false)
 }, 60000).unref()
 let checking = false
 let cursor = { x: -100000, y: -100000 }
@@ -510,7 +511,7 @@ app.on('browser-window-created', (_, window) => {
             await shot('failure')
             if (output)
                 writeFileSync(join(output, 'journey.json'), JSON.stringify({ passed: false, error: String(error) }))
-            app.exit(1)
+            finishSmoke(false)
         }
     })
 })

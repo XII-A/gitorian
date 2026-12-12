@@ -5,10 +5,9 @@ import { journalLayer } from '../src/main/journal-layer'
 import { JournalService } from '../src/main/service'
 import { RemoteContributions } from '../src/main/remote-contributions'
 import { Notion } from '../src/main/notion'
-import { run } from './run-effect'
 import { randomUUID } from 'node:crypto'
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve, sep } from 'node:path'
+import { cp, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -111,8 +110,25 @@ export async function journal(
         }
     }
 }
-async function connectRepository(app: Awaited<ReturnType<typeof journal>>, local: Omit<Repository, 'remote'>) {
-    const repository = { ...local, remote: 'https://github.com/example/project.git' }
+async function connectRepository(
+    app: Awaited<ReturnType<typeof journal>>,
+    local?: string,
+    trackingStart = weekOf(new Date(), app.store.config.settings)
+) {
+    const repository: Repository = {
+        id: randomUUID(),
+        name: local ? basename(local) : 'project',
+        path: local ?? '',
+        remote: 'https://github.com/example/project.git',
+        base: 'development',
+        emails: ['first@example.com'],
+        trackingStart,
+        available: !!local,
+        removed: false,
+        branches: local ? ['development', 'main'] : [],
+        remotes: [],
+        branchBases: {}
+    }
     await app.store.saveRepository(repository)
     const account = app.store.config.accounts[0]
     await app.store.assignProviderAccount(repository.id, remoteConfiguration(repository), {
@@ -120,37 +136,36 @@ async function connectRepository(app: Awaited<ReturnType<typeof journal>>, local
         accountGeneration: account.generation,
         assignment: 'automatic'
     })
-    return { ...app, repository: app.store.config.repositories.find((item) => item.id === repository.id)! }
+    return { ...app, repository: app.store.config.repositories[0] }
 }
-export async function remoteWorkspace() {
+export async function remoteWorkspace(trackingStart?: string) {
     const app = await journal()
     try {
-        return await connectRepository(app, {
-            id: randomUUID(),
-            name: 'project',
-            path: '',
-            base: 'development',
-            emails: ['first@example.com'],
-            trackingStart: weekOf(new Date(), app.store.config.settings),
-            available: false,
-            removed: false,
-            branches: [],
-            branchBases: {}
-        })
+        return await connectRepository(app, undefined, trackingStart)
     } catch (error) {
         await app.close()
         throw error
     }
 }
+// Copy a pristine checkout. Only repository import scenarios need to rediscover its metadata.
+async function checkout(directory: string) {
+    await cp(await (gitTemplate ??= createGitTemplate()), directory, { recursive: true })
+    return gitAt(directory)
+}
+export async function gitCheckout() {
+    const directory = await mkdtemp(join(tmpdir(), 'gitorian-checkout-'))
+    try {
+        return { directory, git: await checkout(directory), close: () => removeFixture(directory) }
+    } catch (error) {
+        await removeFixture(directory)
+        throw error
+    }
+}
 export async function workspace(recovery?: RecoveryAdmission) {
     const app = await journal(undefined, recovery)
-    const git = gitAt(app.directory)
     try {
-        // Copy a pristine real repository, never hardlink it or share mutable refs.
-        // Each scenario still owns its checkout, SQLite store, and transport state.
-        await cp(await (gitTemplate ??= createGitTemplate()), app.directory, { recursive: true })
-        await run(app.service.addRepository(app.directory))
-        return { ...(await connectRepository(app, app.store.config.repositories[0])), git }
+        const git = await checkout(app.directory)
+        return { ...(await connectRepository(app, await realpath(app.directory))), git }
     } catch (error) {
         await app.close()
         throw error

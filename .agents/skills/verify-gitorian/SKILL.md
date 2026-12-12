@@ -1,15 +1,11 @@
-﻿---
+---
 name: verify-gitorian
-description: Verify changed Gitorian behavior in Electron using a disposable profile and optional diagnostics.
+description: Verify changed Gitorian desktop behavior in Electron with an isolated profile and recorded evidence.
 ---
 
 # Verify Gitorian
 
-Read the [feature map](features/README.md) and select the affected desktop entry points. Define what the user should see and which local side effects should result.
-
-1. Run `pnpm build` and `pnpm verify doctor` from the repository root. Require both to exit zero.
-2. Use a disposable profile and fixture data. For an interactive run, point `GITORIAN_DEV_PROFILE` at a new temporary directory and run `pnpm dev`. Use journal-only fixtures for writing and real disposable Git repositories for repository behavior.
-3. Drive the affected controls in Electron. Record the actual input, resulting UI and relevant side effects, such as writing still present after reopening. Use the optional feature diagnostics when they match the behavior under review.
-4. Exit the owned app, remove its temporary profile and retain evidence under `.ai-docs/verification/`. Record commands, fixture setup, observed outcomes and cleanup. Use simulated provider responses or disconnected profiles. External publishing requires explicit authorization.
-
-Follow [testing](../../../docs/testing.md#final-revision-verification) for the separate pre-PR checks and compilation.
+1. Choose the affected [entry points](features/README.md). Define the expected UI and persisted effects. Use a disposable journal, adding real fixture repositories only for Git behavior. Simulate providers. External publishing requires explicit authorization.
+2. For manual review, set `GITORIAN_DEV_PROFILE` to a fresh temporary directory and run `pnpm dev`. For compiled journeys, build once per source revision with `pnpm build` or reuse a current successful [release build](../../../docs/testing.md#final-revision-verification). Each `pnpm verify <journey>` runs the build doctor itself.
+3. Drive the affected controls in Electron. Check relevant native input, keyboard selection, cancellation, editing, clipboard and focus. Distinguish seeded conditions, reloads and actual restarts. Verify durable changes after reopening or by reading the closed fixture database.
+4. Exit owned processes, remove scratch profiles and keep reproducible evidence under `.ai-docs/verification/`. Record commands, fixtures, actions, results and gaps. For managed journeys require exit zero and `passed`, `cleanup.removed` and `evidenceRetained` in the printed `run.json`.

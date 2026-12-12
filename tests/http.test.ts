@@ -458,3 +458,75 @@ it('counts background retry attempts inside one scoped acquisition turn', async 
     )
     expect(requests).toBe(26)
 })
+
+it('recognizes secondary throttling even with primary quota remaining', async () => {
+    const url = 'https://api.github.com/repos/example/project'
+    let requests = 0
+    server.use(
+        route.get(url, () => {
+            requests++
+            return Response.json(
+                { message: 'You have exceeded a secondary rate limit.' },
+                {
+                    status: 403,
+                    headers: { 'retry-after': '60', 'x-ratelimit-remaining': '4000' }
+                }
+            )
+        })
+    )
+    const http = await transportClient()
+    await expect(run(http.request(url, 'test'))).rejects.toThrow()
+    await expect(run(http.request(url, 'test'))).rejects.toThrow()
+    expect(requests).toBe(1)
+})
+it('uses conditional reads and shares simultaneous readers without mixing credentials', async () => {
+    const attempts: {
+        token: string | null
+        etag: string | null
+    }[] = []
+    const http = await transportClient((_url, init) => {
+        const headers = new Headers(init?.headers)
+        attempts.push({ token: headers.get('Authorization'), etag: headers.get('If-None-Match') })
+        if (headers.get('If-None-Match')) return Promise.resolve(new Response(null, { status: 304 }))
+        return Promise.resolve(
+            new Response(JSON.stringify({ private: headers.get('Authorization') }), { headers: { etag: 'version' } })
+        )
+    })
+    const url = 'https://api.github.com/repos/example/project'
+    const first = await Promise.all([run(http.request(url, 'one')), run(http.request(url, 'one'))])
+    expect(first).toEqual([{ private: 'Bearer one' }, { private: 'Bearer one' }])
+    expect(await run(http.request(url, 'one'))).toEqual(first[0])
+    expect(await run(http.request(url, 'two'))).toEqual({ private: 'Bearer two' })
+    expect(attempts).toEqual([
+        { token: 'Bearer one', etag: null },
+        { token: 'Bearer one', etag: 'version' },
+        { token: 'Bearer two', etag: null }
+    ])
+})
+it('preserves credential-scoped throttle pauses across transport restart', async () => {
+    const pauses: Record<string, number> = {}
+    let requests = 0
+    server.use(
+        route.get('https://api.github.com/user', () => {
+            requests++
+            return Response.json({}, { status: 429, headers: { 'retry-after': '60' } })
+        })
+    )
+    const store = {
+        pauses: () => pauses,
+        changed: (key: string, until: number) => {
+            pauses[key] = until
+        }
+    }
+    await expect(
+        run((await transportClient(undefined, store)).request('https://api.github.com/user', 'one'))
+    ).rejects.toThrow('429')
+    await expect(
+        run((await transportClient(undefined, store)).request('https://api.github.com/user', 'one'))
+    ).rejects.toThrow('paused')
+    expect(requests).toBe(1)
+    await expect(
+        run((await transportClient(undefined, store)).request('https://api.github.com/user', 'two'))
+    ).rejects.toThrow('429')
+    expect(requests).toBe(2)
+})

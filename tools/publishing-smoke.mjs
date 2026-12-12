@@ -1,3 +1,4 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { seedJournal } from './seed-journal.mjs'
 import { app, safeStorage } from 'electron'
 import assert from 'node:assert/strict'
@@ -136,7 +137,7 @@ app.on('browser-window-created', (_, window) => {
         } catch (error) {
             console.error(error)
             await shot('failure')
-            app.exit(1)
+            finishSmoke(false)
         }
     })
 })

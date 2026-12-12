@@ -1,5 +1,6 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
-import { app, BrowserWindow, nativeTheme } from 'electron'
+import { app, BrowserWindow, nativeTheme, safeStorage } from 'electron'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -10,17 +11,33 @@ if (!scratch || !output) throw new Error('Run pnpm verify line-statistics with a
 app.setPath('userData', join(scratch, 'profile'))
 seedWindowedProfile(app.getPath('userData'))
 const fixture = JSON.parse(readFileSync(join(output, 'fixture.json'), 'utf8'))
-let failPr = true
+app.once('ready', () => {
+    const token = JSON.stringify({ access_token: 'isolated-fixture-token' })
+    writeFileSync(join(app.getPath('userData'), `${fixture.credentialKey}.secret`), safeStorage.encryptString(token))
+})
+const firstResponse = Promise.withResolvers()
 const requests = []
+let fileRequests = 0
 globalThis.fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input))
-    requests.push({ method: init?.method ?? 'GET', path: url.pathname })
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    requests.push({ method: request.method, path: url.pathname })
     writeFileSync(join(output, 'http-requests.json'), JSON.stringify(requests, null, 2))
-    if (url.hostname !== 'api.github.com' || !url.pathname.endsWith('/pulls/42/files'))
+    if (url.origin !== 'https://api.github.com' || request.method !== 'GET')
+        throw new Error(`Unexpected fixture request: ${url.origin}`)
+    const project = 'gitorian-fixture/retry-scheduler'
+    if (url.pathname === '/repositories/73') return Response.json({ full_name: project })
+    if (url.pathname === `/repos/${project}/pulls`) return Response.json([fixture.pull])
+    if (url.pathname === `/repos/${project}/pulls/42`)
+        return request.headers.get('accept') === 'application/vnd.github.diff'
+            ? new Response(fixture.diff)
+            : Response.json(fixture.pull)
+    if (url.pathname === `/repos/${project}/pulls/42/commits` || url.pathname === `/repos/${project}/pulls/42/reviews`)
+        return Response.json([])
+    if (url.pathname !== `/repos/${project}/pulls/42/files`)
         throw new Error(`Unexpected fixture request: ${url.pathname}`)
-    await new Promise((done) => setTimeout(done, 400))
-    if (failPr) {
-        failPr = false
+    if (++fileRequests === 1) {
+        await firstResponse.promise
         return new Response(JSON.stringify({ message: 'Fixture temporarily unavailable' }), { status: 404 })
     }
     return new Response(JSON.stringify(fixture.githubFiles))
@@ -210,10 +227,12 @@ app.on('browser-window-created', (_, window) => {
             if (
                 doctor.profile !== join(scratch, 'profile') ||
                 !doctor.url.startsWith(pathToFileURL(resolve('out/renderer/index.html')).href) ||
-                initial.connections.remote ||
+                !initial.connections.remote ||
+                initial.state.accounts.length !== 1 ||
+                initial.state.accounts[0].id !== fixture.accountId ||
                 initial.connections.notion
             )
-                throw new Error('Doctor rejected profile, build, or disconnected integration state')
+                throw new Error('Doctor rejected profile, build, or isolated fixture account')
             writeFileSync(join(output, 'doctor.json'), JSON.stringify(doctor, null, 2))
             await click('.hub-activity', 'Add reliable retry scheduling')
             await wait(`!!document.querySelector(${JSON.stringify(totalSelector)})`)
@@ -240,8 +259,12 @@ app.on('browser-window-created', (_, window) => {
             await key('Escape')
             await captureStates('hub')
             await closeDialog()
+            await wait(
+                `Array.from(document.querySelectorAll('.hub-activity')).some(node=>node.textContent.includes('Keep queued uploads safe'))`
+            )
             await click('.hub-activity', 'Keep queued uploads safe')
             await wait(`!!document.querySelector('[aria-label="Loading changed files"]')`)
+            firstResponse.resolve()
             await wait(`!!document.querySelector('.hub-detail-error-message')`)
             await assert(
                 `!document.querySelector('[aria-label="Show line change breakdown"]')`,
@@ -460,12 +483,12 @@ app.on('browser-window-created', (_, window) => {
             )
             await wait(`!!document.querySelector('[aria-label="Pop out diff"]')`)
             // Reload the renderer and reopen persisted metadata without requesting PR files again.
-            const before = requests.length
+            const before = fileRequests
             await window.loadURL(window.webContents.getURL().split('?')[0])
             await wait(`!!document.querySelector('.hub-activity')`)
             await click('.hub-activity', 'Keep queued uploads safe')
             await wait(`!!document.querySelector(${JSON.stringify(totalSelector)})`)
-            if (requests.length !== before)
+            if (fileRequests !== 2 || fileRequests !== before)
                 throw new Error('Cached PR metadata unexpectedly refetched after renderer reload')
             await shot('persisted-pr-reopened')
             await closeDialog()
@@ -546,6 +569,7 @@ app.on('browser-window-created', (_, window) => {
             record({ failure: String(error) })
             console.error(error)
             try {
+                record({ acquisition: await js(`window.journal.invoke({type:'state'}).then(r=>r.state.acquisition)`) })
                 await shot('failure')
             } catch {
                 /* Keep the original journey failure if the window cannot be captured. */
@@ -554,8 +578,7 @@ app.on('browser-window-created', (_, window) => {
                 join(output, 'journey.json'),
                 JSON.stringify({ passed: false, error: String(error) }, null, 2)
             )
-            process.exitCode = 1
-            app.quit()
+            finishSmoke(false)
         }
     })
 })

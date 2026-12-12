@@ -1,4 +1,5 @@
-import { journalState } from './database-fixtures'
+import { join } from 'node:path'
+import { JournalDatabase } from '../src/main/journal-database'
 import { run } from './effect-fixtures'
 import { expect, it } from 'vitest'
 import { filesFromDiff } from '../src/main/diff-files'
@@ -27,16 +28,12 @@ it('uses metadata fallback for unavailable or ambiguous patch paths', () => {
     expect(filesFromDiff('diff --git a/a file.ts b/a file.ts\n')).toBeUndefined()
     expect(filesFromDiff('')).toEqual([])
 })
-it('opens a PR diff without file-list requests and reuses its files in hub details', async () => {
-    const app = await remoteWorkspace()
+it('opens a PR diff without file-list requests and retains evidence outside snapshots across restart', async () => {
+    const app = await remoteWorkspace('2026-10-05')
     try {
         app.remote.github = true
-        {
-            app.repository.trackingStart = '2026-10-05'
-            await app.store.saveRepository(app.repository)
-        }
         await run(app.service.refresh({ source: 'remote' }))
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
+        const [pr] = await app.store.activities(app.repository.id, 'change-request')
         const start = app.remote.requests.length
         const reply = await run(app.service.handle({ type: 'details', activityId: pr.id }))
         expect(reply.diff).toBe(patch)
@@ -49,25 +46,35 @@ it('opens a PR diff without file-list requests and reuses its files in hub detai
         await run(app.service.handle({ type: 'details', activityId: pr.id, content: 'files' }))
         await run(app.service.handle({ type: 'details', activityId: pr.id }))
         expect(app.remote.requests).toHaveLength(loaded)
+        const { state } = await run(app.service.reply())
+        expect(state.diffs).toEqual({})
+        expect(state.revisions.every((item) => item.diff === '')).toBe(true)
+        const key = `remote:${app.repository.id}`
+        const versions = (await app.store.acquisitionCheckpoint(key))?.versions
+        expect(versions).toBeDefined()
+        await app.store.close()
+        const reopened = await JournalDatabase.open(join(app.directory, 'tracking.sqlite'))
+        try {
+            expect(await reopened.patch(pr.id)).toBe(patch)
+            expect((await reopened.acquisitionCheckpoint(key))?.versions).toEqual(versions)
+        } finally {
+            await reopened.close()
+        }
     } finally {
         await app.close()
     }
 })
 it('keeps metadata-only PR details independent of patch download', async () => {
-    const app = await remoteWorkspace()
+    const app = await remoteWorkspace('2026-10-05')
     try {
         app.remote.github = true
-        {
-            app.repository.trackingStart = '2026-10-05'
-            await app.store.saveRepository(app.repository)
-        }
         await run(app.service.refresh({ source: 'remote' }))
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
+        const [pr] = await app.store.activities(app.repository.id, 'change-request')
         app.remote.failDiff = true
         const start = app.remote.requests.length
         await run(app.service.handle({ type: 'details', activityId: pr.id, content: 'files' }))
         expect((await app.store.activity(pr.id))!.files).toEqual([{ name: 'a.ts', status: 'modified' }])
-        expect((await journalState(app.store)).diffs[pr.id]).toBeUndefined()
+        expect(await app.store.patch(pr.id)).toBeUndefined()
         expect(app.remote.requests.slice(start).map((request) => request.url)).toEqual([
             expect.stringContaining('/files?')
         ])

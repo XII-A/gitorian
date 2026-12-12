@@ -1,10 +1,9 @@
 import { gitConfiguration } from '../src/shared/activity-history'
 import type { Activity } from '../src/shared/model'
-import { journalState } from './database-fixtures'
 import { run } from './effect-fixtures'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { commandSchema } from '../src/shared/model'
-import { workspace } from './fixtures'
+import { gitCheckout, workspace } from './fixtures'
 import type { Repository } from '../src/shared/model'
 import * as gitModule from '../src/main/git'
 import { JournalDatabase } from '../src/main/journal-database'
@@ -14,24 +13,38 @@ it('manual refresh extends history using durable Git bodies and unchanged PR ver
     const index = vi.spyOn(gitModule, 'indexCommits')
     try {
         app.remote.github = true
-        {
-            app.repository.trackingStart = '2099-01-01'
-            await app.store.saveRepository(app.repository)
-        }
+        await app.store.saveRepository({ ...app.repository, trackingStart: '2099-01-01' })
         await run(app.service.refresh())
-        expect((await journalState(app.store)).activities).toEqual([])
-        const refs = (await journalState(app.store)).acquisition?.[`git:${app.repository.id}`].refs
+        expect(await app.store.activities()).toEqual([])
+        const key = `git:${app.repository.id}`
+        const refs = (await app.store.acquisitionCheckpoint(key))?.refs
+        expect(refs).toBeDefined()
         expect((await app.store.history(app.repository.id))?.items).toHaveLength(1)
+        const start = app.remote.requests.length
+        await run(app.service.refresh())
+        const reads = app.remote.requests.slice(start).map((request) => request.url)
+        expect(reads).toContainEqual(expect.stringContaining('/pulls?'))
+        expect(reads.some((url) => /\/(commits|reviews|files|compare)(?:[/?]|$)/.test(url))).toBe(false)
+        expect(index.mock.calls.at(-1)?.[1]).toEqual(refs)
+        expect((await app.store.acquisitionCheckpoint(key))?.refs).toEqual(refs)
+
+        const beforeHistory = app.remote.requests.length
         const reply = await run(app.service.handle(commandSchema.parse({ type: 'refresh', since: '2020-01-01' })))
         expect(reply.state.repositories[0].trackingStart).toBe('2020-01-01')
-        expect((await journalState(app.store)).activities.some((item) => item.kind === 'commit')).toBe(true)
-        expect((await journalState(app.store)).activities.some((item) => item.kind === 'change-request')).toBe(true)
+        expect(app.remote.requests.slice(beforeHistory).filter(({ url }) => url.includes('/pulls?'))).toHaveLength(1)
+        expect(await app.store.activities()).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ kind: 'commit' }),
+                expect.objectContaining({ kind: 'change-request' }),
+                expect.objectContaining({ kind: 'review', date: expect.stringMatching(/^2026-10-07/) })
+            ])
+        )
         expect(index.mock.calls.at(-1)?.[1]).toEqual(refs)
         // Retained bodies are reprojected in SQLite, never transferred back through the Git interface.
         expect(reply.state.acquisition?.[`git:${app.repository.id}`].since).toBe('2020-01-01')
         const reopened = await JournalDatabase.open(join(app.directory, 'tracking.sqlite'))
         try {
-            expect((await journalState(reopened)).repositories[0].trackingStart).toBe('2020-01-01')
+            expect(reopened.config.repositories[0].trackingStart).toBe('2020-01-01')
             expect((await reopened.history(app.repository.id))?.items).toHaveLength(1)
         } finally {
             await reopened.close()
@@ -43,7 +56,7 @@ it('manual refresh extends history using durable Git bodies and unchanged PR ver
 })
 it('extends only targeted active repositories and never moves an earlier history start forward', async () => {
     const app = await workspace()
-    const other = await workspace()
+    const other = await gitCheckout()
     const repository: Repository = {
         ...app.repository,
         remote: '',
@@ -64,9 +77,9 @@ it('extends only targeted active repositories and never moves an earlier history
         ])
             await app.store.saveRepository(fixtureRepository)
         await run(app.service.refresh({ source: 'git' }))
-        expect(
-            (await journalState(app.store)).repositories.find((item) => item.id === repository.id)?.trackingStart
-        ).toBe('2026-10-12')
+        const starts = () =>
+            Object.fromEntries(app.store.config.repositories.map(({ id, trackingStart }) => [id, trackingStart]))
+        expect(starts()[repository.id]).toBe('2026-10-12')
         await run(
             app.service.handle({
                 type: 'refresh',
@@ -75,17 +88,9 @@ it('extends only targeted active repositories and never moves an earlier history
                 source: 'git'
             })
         )
-        expect(
-            (await journalState(app.store)).repositories
-                .sort((a, b) => (a.id === repository.id ? -1 : b.id === repository.id ? 1 : a.id.localeCompare(b.id)))
-                .map((repo) => repo.trackingStart)
-        ).toEqual(['2026-10-05', '2026-10-12', '2026-10-12'])
+        expect(starts()).toEqual({ [repository.id]: '2026-10-05', other: '2026-10-12', removed: '2026-10-12' })
         await run(app.service.handle({ type: 'refresh', since: '2026-10-08', source: 'git' }))
-        expect(
-            (await journalState(app.store)).repositories
-                .sort((a, b) => (a.id === repository.id ? -1 : b.id === repository.id ? 1 : a.id.localeCompare(b.id)))
-                .map((repo) => repo.trackingStart)
-        ).toEqual(['2026-10-05', '2026-10-08', '2026-10-12'])
+        expect(starts()).toEqual({ [repository.id]: '2026-10-05', other: '2026-10-08', removed: '2026-10-12' })
     } finally {
         await Promise.all([app.close(), other.close()])
     }

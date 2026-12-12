@@ -5,10 +5,9 @@ import { hubRepository } from './hub-fixtures'
 import { RecoveryAdmission } from '../src/main/recovery-admission'
 import { nextAcquisition } from '../src/shared/acquisition'
 import { cp, mkdir } from 'node:fs/promises'
-import { journalState } from './database-fixtures'
 import { run, journalClient } from './effect-fixtures'
 import { expect, it, vi } from 'vitest'
-import { workspace } from './fixtures'
+import { gitCheckout, workspace } from './fixtures'
 import * as gitModule from '../src/main/git'
 import { JournalDatabase } from '../src/main/journal-database'
 import { join } from 'node:path'
@@ -24,10 +23,10 @@ it('keeps automatic week loading cache-only in recovery until that Git source is
         expect(app.store.config.acquisition[key].status).toBe('idle')
         await run(app.service.handle({ type: 'loadWeek', since: '2020-01-01' }))
         expect(index).not.toHaveBeenCalled()
-        expect((await journalState(app.store)).activities).toHaveLength(0)
+        expect(await app.store.activities()).toHaveLength(0)
         recovery.resume('git', app.repository.id)
         await run(app.service.handle({ type: 'loadWeek', since: '2020-01-01' }))
-        expect((await journalState(app.store)).activities).toHaveLength(1)
+        expect(await app.store.activities()).toHaveLength(1)
         expect(recovery.normal).toBe(false)
     } finally {
         index.mockRestore()
@@ -36,17 +35,14 @@ it('keeps automatic week loading cache-only in recovery until that Git source is
 })
 it('loads newly imported repositories when an earlier request for the same week is still running', async () => {
     const app = await workspace()
-    const imported = await workspace()
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => {
-        release = resolve
-    })
+    const imported = await gitCheckout()
+    const gate = deferred<undefined>()
     const entered = deferred<undefined>()
     app.remote.github = true
     app.remote.beforeRequest = (url) => {
         if (!url.includes('/pulls?')) return Promise.resolve()
         entered.resolve(undefined)
-        return gate
+        return gate.promise
     }
     let first: Promise<unknown> | undefined
     let second: Promise<unknown> | undefined
@@ -68,13 +64,17 @@ it('loads newly imported repositories when an earlier request for the same week 
             )
         )
         second = run(app.service.handle({ type: 'loadWeek', since: '2026-10-05' }))
-        release()
+        gate.resolve(undefined)
         await Promise.all([first, second])
         expect(
-            rangeActivities(await journalState(app.store), '2026-10-05', '2026-10-11').map((activity) => activity.title)
+            rangeActivities(
+                await app.store.readWorkspace({ since: '2026-10-05', until: '2026-10-11' }),
+                '2026-10-05',
+                '2026-10-11'
+            ).map((activity) => activity.title)
         ).toContain('Imported project work')
     } finally {
-        release()
+        gate.resolve(undefined)
         await Promise.all([first, second])
         await Promise.all([app.close(), imported.close()])
     }
@@ -82,14 +82,11 @@ it('loads newly imported repositories when an earlier request for the same week 
 it('loads two local sources and an earlier requested week while GitHub is blocked', async () => {
     const app = await workspace()
     const entered = deferred<undefined>()
-    let release!: () => void
-    const held = new Promise<void>((resolve) => {
-        release = resolve
-    })
+    const held = deferred<undefined>()
     app.remote.beforeRequest = (url) => {
         if (!url.includes('/pulls?')) return Promise.resolve()
         entered.resolve(undefined)
-        return held
+        return held.promise
     }
     let pending: Promise<void> | undefined
     let earlier: Promise<unknown> | undefined
@@ -99,12 +96,10 @@ it('loads two local sources and an earlier requested week while GitHub is blocke
             app.repository.trackingStart = '2099-01-01'
             await app.store.saveRepository(app.repository)
         }
-        for (let i = 1; i < 2; i++) {
-            const path = join(app.directory, `repo-${i}`)
-            await mkdir(path)
-            await cp(join(app.directory, '.git'), join(path, '.git'), { recursive: true })
-            await app.store.saveRepository({ ...app.repository, id: `repo-${i}`, path })
-        }
+        const path = join(app.directory, 'second')
+        await mkdir(path)
+        await cp(join(app.directory, '.git'), join(path, '.git'), { recursive: true })
+        await app.store.saveRepository({ ...app.repository, id: 'second', path })
         pending = run(app.service.refresh())
         await Promise.race([
             entered.promise,
@@ -113,28 +108,24 @@ it('loads two local sources and an earlier requested week while GitHub is blocke
             })
         ])
         await vi.waitFor(
-            async () => {
-                const local = Object.entries((await journalState(app.store)).acquisition ?? {}).filter(
+            () => {
+                const local = Object.entries(app.store.config.acquisition).filter(
                     ([key, value]) => key.startsWith('git:') && value.lastSuccess
                 )
                 expect(local).toHaveLength(2)
             },
             { timeout: 10000 }
         )
-        expect((await journalState(app.store)).activities).toHaveLength(0)
+        expect(await app.store.activities()).toHaveLength(0)
         earlier = run(app.service.handle({ type: 'loadWeek', since: '2020-01-01' }))
         await vi.waitFor(
             async () =>
-                expect(
-                    (await journalState(app.store)).activities.filter((activity) => activity.kind === 'commit')
-                ).toHaveLength(2),
+                expect((await app.store.activities()).filter((activity) => activity.kind === 'commit')).toHaveLength(2),
             { timeout: 10000 }
         )
-        expect((await journalState(app.store)).acquisition?.[`git:${app.repository.id}`].historySince).toBe(
-            '2020-01-01'
-        )
+        expect(app.store.config.acquisition[`git:${app.repository.id}`].historySince).toBe('2020-01-01')
     } finally {
-        release()
+        held.resolve(undefined)
         await Promise.all([pending, earlier])
         await app.close()
     }
@@ -144,12 +135,9 @@ it('reuses out-of-range author history after restart, and skips acquisition for 
     let reopened: JournalDatabase | undefined
     const index = vi.spyOn(gitModule, 'indexCommits')
     try {
-        {
-            app.repository.trackingStart = '2099-01-01'
-            await app.store.saveRepository(app.repository)
-        }
+        await app.store.saveRepository({ ...app.repository, trackingStart: '2099-01-01' })
         await run(app.service.refresh({ source: 'git' }))
-        expect((await journalState(app.store)).activities).toHaveLength(0)
+        expect(await app.store.activities()).toHaveLength(0)
         reopened = await JournalDatabase.open(join(app.directory, 'tracking.sqlite'))
         const service = await journalClient(
             reopened,
@@ -165,8 +153,8 @@ it('reuses out-of-range author history after restart, and skips acquisition for 
         index.mockClear()
         await run(service.handle({ type: 'loadWeek', since: '2020-01-01' }))
         expect(index).not.toHaveBeenCalled()
-        expect((await journalState(reopened)).activities).toHaveLength(1)
-        expect((await journalState(reopened)).acquisition?.[`git:${app.repository.id}`].historySince).toBe('2020-01-01')
+        expect(await reopened.activities()).toHaveLength(1)
+        expect(reopened.config.acquisition[`git:${app.repository.id}`].historySince).toBe('2020-01-01')
         expect((await run(service.reply())).state).not.toHaveProperty('gitHistory')
         index.mockClear()
         await run(service.handle({ type: 'loadWeek', since: '2020-01-08' }))
@@ -182,27 +170,20 @@ it('reuses rewritten author dates while retaining existing journal decisions', a
     try {
         await app.git('commit', '--allow-empty', '--date=2020-01-07T12:00:00Z', '-m', 'Old author date, recent rewrite')
         await run(app.service.refresh({ source: 'git' }))
-        const current = (await journalState(app.store)).activities[0]
-        current.disposition = 'dismissed'
-        current.reason = 'Already recorded'
+        const current = (await app.store.activities())[0]
         await app.store.setDisposition(current.id, 'dismissed', undefined, 'Already recorded')
         expect(
-            (await journalState(app.store)).activities.some(
-                (activity) => activity.title === 'Old author date, recent rewrite'
-            )
+            (await app.store.activities()).some((activity) => activity.title === 'Old author date, recent rewrite')
         ).toBe(false)
         await run(app.service.handle({ type: 'loadWeek', since: '2020-01-06' }))
         expect(
-            (await journalState(app.store)).activities.find(
-                (activity) => activity.title === 'Old author date, recent rewrite'
-            )?.date
+            (await app.store.activities()).find((activity) => activity.title === 'Old author date, recent rewrite')
+                ?.date
         ).toContain('2020-01-07')
-        expect((await journalState(app.store)).activities.find((activity) => activity.id === current.id)).toMatchObject(
-            {
-                disposition: 'dismissed',
-                reason: 'Already recorded'
-            }
-        )
+        expect(await app.store.activity(current.id)).toMatchObject({
+            disposition: 'dismissed',
+            reason: 'Already recorded'
+        })
     } finally {
         await app.close()
     }
@@ -217,7 +198,7 @@ it.each([
         await app.git('commit', '--allow-empty', `--date=${date}`, '-m', 'Week boundary')
         await run(app.service.refresh({ source: 'git', since }))
         const visible = async () =>
-            rangeActivities(await journalState(app.store), since, end).filter(
+            rangeActivities(await app.store.readWorkspace({ since, until: end }), since, end).filter(
                 (activity) => activity.title === 'Week boundary'
             )
         expect(await visible()).toHaveLength(count)
@@ -273,7 +254,7 @@ it('gives a small repository its first batch before continuing a paginated histo
                         repository.id === app.repository.id && cursor?.phase === 'membership'
                 )
         ).toBe(true)
-        const { acquisition } = await journalState(app.store)
+        const { acquisition } = app.store.config
         for (const repository of [app.repository, small])
             expect(acquisition?.[`git:${repository.id}`]).toMatchObject({
                 status: 'idle',
@@ -286,16 +267,13 @@ it('gives a small repository its first batch before continuing a paginated histo
 })
 it('does not coalesce a timezone change into an in-flight scan using the previous timezone', async () => {
     const app = await workspace()
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => {
-        release = resolve
-    })
+    const gate = deferred<undefined>()
     const entered = deferred<undefined>()
     app.remote.github = true
     app.remote.beforeRequest = (url) => {
         if (!url.includes('/pulls?')) return Promise.resolve()
         entered.resolve(undefined)
-        return gate
+        return gate.promise
     }
     let first: Promise<unknown> | undefined
     let second: Promise<unknown> | undefined
@@ -311,18 +289,20 @@ it('does not coalesce a timezone change into an in-flight scan using the previou
         ])
         await app.store.saveSettings({ ...app.store.config.settings, timezone: 'Europe/Istanbul' })
         second = run(app.service.handle({ type: 'loadWeek', since: '2026-10-05' }))
-        release()
+        gate.resolve(undefined)
         await Promise.all([first, second])
         expect(
-            rangeActivities(await journalState(app.store), '2026-10-05', '2026-10-11')
+            rangeActivities(
+                await app.store.readWorkspace({ since: '2026-10-05', until: '2026-10-11' }),
+                '2026-10-05',
+                '2026-10-11'
+            )
                 .filter((activity) => activity.kind === 'commit')
                 .map((activity) => activity.title)
         ).toEqual(['In-flight timezone boundary'])
-        expect((await journalState(app.store)).acquisition?.[`git:${app.repository.id}`].historyTimezone).toBe(
-            'Europe/Istanbul'
-        )
+        expect(app.store.config.acquisition[`git:${app.repository.id}`].historyTimezone).toBe('Europe/Istanbul')
     } finally {
-        release()
+        gate.resolve(undefined)
         await Promise.all([first, second])
         await app.close()
     }
@@ -407,13 +387,9 @@ it('settles covered history after reopening and resumes its retained cursor for 
         await run(service.handle({ type: 'loadWeek', since: status.historySince! }))
         expect(index).not.toHaveBeenCalled()
         expect(store.config.acquisition[key]).toMatchObject({ status: 'idle', windowEnd, gitCursor: cursor })
-        expect((await journalState(store)).activities.map((activity) => activity.title)).not.toContain(
-            'Earlier retained work'
-        )
+        expect((await store.activities()).map((activity) => activity.title)).not.toContain('Earlier retained work')
         await run(service.handle({ type: 'loadWeek', since: '2020-01-06' }))
-        expect((await journalState(store)).activities.map((activity) => activity.title)).toContain(
-            'Earlier retained work'
-        )
+        expect((await store.activities()).map((activity) => activity.title)).toContain('Earlier retained work')
         expect(store.config.acquisition[key]).toMatchObject({ status: 'idle', historySince: '2020-01-06' })
         expect(store.config.acquisition[key].gitCursor).toBeUndefined()
         expect(store.config.acquisition[key].windowEnd).toBeUndefined()
