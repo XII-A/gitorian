@@ -91,14 +91,13 @@ app.on('browser-window-created', (_, window) => {
     window.webContents.debugger.attach('1.3')
     void window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
     const cdp = (method, parameters = {}) => window.webContents.debugger.sendCommand(method, parameters)
-    const viewport = (width, height = 900) =>
-        cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     const screenshot = async () => {
         await window.webContents.capturePage(undefined, { stayAwake: true })
         await pause(500)
         return (await window.webContents.capturePage(undefined, { stayAwake: true })).toPNG()
     }
     window.webContents.once('did-finish-load', async () => {
+        const desktopWidths = [window.getMinimumSize()[0], 1440]
         window.setContentSize(1560, 1000)
         const js = (expression) => window.webContents.executeJavaScript(expression)
         const wait = async (expression) => {
@@ -253,8 +252,9 @@ app.on('browser-window-created', (_, window) => {
                 await js(`document.querySelector('[aria-label="Fit image"]').click()`)
                 await pause(100)
                 assert((await measure()).fits, 'Fit must restore the complete image')
-                for (const width of [320, 390, 768, 1024, 1440]) {
-                    await viewport(width)
+                for (const width of desktopWidths) {
+                    window.setContentSize(width, 900)
+                    await wait(`Math.abs(innerWidth - ${width}) <= 2`)
                     await screenshot()
                     const resized = await measure()
                     console.info(JSON.stringify({ width, resized }))
@@ -563,20 +563,19 @@ app.on('browser-window-created', (_, window) => {
                 await js(
                     `document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.dataset.accent='blue';true`
                 )
-                for (const width of [320, 390, 768, 1024, 1440]) {
-                    await viewport(width)
-                    await pause(120)
+                for (const width of desktopWidths) {
+                    window.setContentSize(width, 900)
+                    await wait(`Math.abs(innerWidth - ${width}) <= 2`)
                     console.info(`Checking ${theme} viewer at ${width}px`)
                     const result = await js(
                         `(()=>{const host=document.querySelector('.journal-lightbox');const children=[...host.querySelectorAll('.journal-lightbox-controls [role="toolbar"]')];const color=getComputedStyle(children[0]);return {width:innerWidth,fit:children.every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}),color:color.color,background:color.backgroundColor,contrast:window.__imageContrast(color.color,color.backgroundColor)};})()`
                     )
-                    assert(result.width === width, `Viewport did not resize to ${width}px`)
                     assert(result.fit, `Viewer controls clipped at ${width}px in ${theme}`)
                     assert(result.contrast >= 4.5, `Viewer control text contrast failed in ${theme}`)
                     measurements.push({ theme, ...result })
                 }
             }
-            await cdp('Emulation.clearDeviceMetricsOverride')
+            window.setContentSize(1560, 1000)
             window.webContents.setZoomFactor(2)
             await pause(150)
             assert(

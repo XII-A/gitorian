@@ -46,7 +46,7 @@ const journeys = {
         evidence: [
             'actions.jsonl',
             '05-update-ready-toast.png',
-            '05-narrow-update-ready-toast.png',
+            '05-minimum-update-ready-toast.png',
             '06-update-popover.png',
             '06-hub-update-popover.png',
             'writing-performance.json',
@@ -71,9 +71,9 @@ const journeys = {
             'hub-dialog-windowed.png',
             'hub-dialog-maximized.png',
             'hub-dialog-restored.png',
-            'source-hover-light.png',
-            'source-hover-dark.png',
-            'source-hover-narrow.png'
+            'source-hover-GitHub-light.png',
+            'source-hover-GitHub-dark.png',
+            'source-hover-GitLab-dark.png'
         ]
     },
     'inspector-tabs': {
@@ -92,6 +92,8 @@ const journeys = {
             'actions.jsonl',
             'hub-commit-breakdown.png',
             'hub-pr-breakdown.png',
+            'hub-pr-minimum.png',
+            'hub-pr-zoom.png',
             'workspace-details.png',
             'selected-file-diff.png',
             'persisted-activities.json'
@@ -108,6 +110,7 @@ const journeys = {
             'notion-immediate-search.png',
             'notion-search-loading.png',
             'notion-loading-layouts.json',
+            'notion-loading-minimum.png',
             'notion-loading-contrast.json',
             'notion-branch-skeleton-end.png',
             'notion-remote-title-result.png',
@@ -128,6 +131,7 @@ const journeys = {
             '01e-dismiss-tooltip.png',
             'header-actions.json',
             'header-geometry.json',
+            'layout.json',
             inline ? 'completion-motion.json' : 'dismiss-motion.json',
             inline ? '05-inline-setup.png' : '05-resume-popover.png',
             '09-complete-stats.png',
@@ -237,7 +241,18 @@ if (mode === 'doctor') {
     const scratch = mkdtempSync(join(tmpdir(), 'gitorian-import-'))
     const report = {
         feature: mode,
-        command: `${onboardingMode && process.env.GITORIAN_VERIFY_ONBOARDING_INLINE === '1' ? 'GITORIAN_VERIFY_ONBOARDING_INLINE=1 ' : ''}${onboardingMode && process.env.GITORIAN_VERIFY_ONBOARDING_REDUCED === '1' ? 'GITORIAN_VERIFY_ONBOARDING_REDUCED=1 ' : ''}pnpm verify ${mode}`,
+        command: [
+            onboardingMode && inline && 'GITORIAN_VERIFY_ONBOARDING_INLINE=1',
+            onboardingMode &&
+                process.env.GITORIAN_VERIFY_ONBOARDING_REDUCED === '1' &&
+                'GITORIAN_VERIFY_ONBOARDING_REDUCED=1',
+            (connectionMode || mode === 'activity-counts') &&
+                process.env.GITORIAN_VERIFY_MOTION === 'stress' &&
+                'GITORIAN_VERIFY_MOTION=stress',
+            `pnpm verify ${mode}`
+        ]
+            .filter(Boolean)
+            .join(' '),
         build,
         scratch,
         output,

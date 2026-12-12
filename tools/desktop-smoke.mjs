@@ -1,4 +1,4 @@
-import { waitForRenderer, waitForDiffLine } from './wait-for-renderer.mjs'
+import { resizeToMinimum, waitForRenderer, waitForDiffLine } from './wait-for-renderer.mjs'
 import { finishSmoke } from './smoke-exit.mjs'
 import { tsImport } from 'tsx/esm/api'
 import { journalFixtureBackup } from './seed-journal.mjs'
@@ -84,6 +84,9 @@ async function checkInspectorTabs(window, surface) {
             const rect = indicator?.getBoundingClientRect()
             const bounds = tab.getBoundingClientRect()
             return {selected: tab.getAttribute('aria-selected'), height: rect?.height,
+                visible: bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.top >= 0 &&
+                    bounds.right <= innerWidth && bounds.bottom <= innerHeight,
+                viewport: innerWidth,
                 bottom: rect?.bottom, tabBottom: bounds.bottom, width: rect?.width,
                 tabWidth: bounds.width, focusVisible: tab.matches(':focus-visible'),
                 background: getComputedStyle(tab).backgroundColor,
@@ -94,6 +97,7 @@ async function checkInspectorTabs(window, surface) {
         writeFileSync(join(tabEvidence, `${surface}-${value}.png`), (await window.webContents.capturePage()).toPNG())
         passed &&=
             observation.selected === 'true' &&
+            observation.visible &&
             Math.abs(observation.height - 2) < 0.5 &&
             Math.abs(observation.bottom - observation.tabBottom) < 1 &&
             Math.abs(observation.width - observation.tabWidth) < 1 &&
@@ -164,6 +168,7 @@ app.on('browser-window-created', (_, window) => {
                     (await reference.webContents.capturePage()).toPNG()
                 )
                 let detached = await checkInspectorTabs(reference, 'reference-dark')
+                await resizeToMinimum(reference)
                 nativeTheme.themeSource = 'light'
                 // Exercise retained light tokens explicitly without changing startup policy.
                 await reference.webContents.executeJavaScript(`document.documentElement.dataset.theme='light'`)

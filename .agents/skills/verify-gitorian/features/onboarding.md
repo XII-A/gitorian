@@ -6,7 +6,7 @@ Run `pnpm verify onboarding` for dismissal and completion from the header. Set `
 2. Open Connections and close without authorizing. Progress stays at zero. One GitHub or GitLab account completes the account step. Notion stays optional. Only importing a tracked repository completes the other step.
 3. Hide and Show toggle the body. Check keyboard access, collapsed inertness and the separate Dismiss control. Dismiss by keyboard and pointer. Reload, then use Continue setup. Check hover targets, Escape focus return and transfer into Settings without stacked overlays.
 4. Complete setup from each entry point. Inline completion waits for Settings to close. Confirm the full overview survives reload and disconnect. Remove only the preference from a populated fixture and reload to check migration. Verify the stored preference and tracked repository independently.
-5. Inspect narrow, wide, 200% zoom and both theme captures. Check text contrast, square header actions, no overlap and the stacked checklist. Inspect the motion trace for intermediate frames without drift, no movement under reduced motion, immediate keyboard dismissal and no replay on reload.
+5. Inspect the minimum and wide window captures in both themes. Check text contrast, square header actions and checklist spacing. At 200% zoom the preview should hide its project list and the checklist should fit. Inspect the motion trace for intermediate frames without drift, no movement under reduced motion, immediate keyboard dismissal and no replay on reload.
 
 ## Disclosure text stability
 

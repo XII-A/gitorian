@@ -33,7 +33,7 @@ Follow all cursors and group pages by parent before showing a new tree. `notion-
 
 ## Verification
 
-Run `pnpm test tests/notion-oauth.test.ts tests/notion-discovery-cache.test.ts` and [the Notion journey](../.agents/skills/verify-gitorian/features/connections.md#notion). Use `GITORIAN_VERIFY_MOTION=stress` for narrow and reduced-motion coverage. The journey simulates browser and provider responses. `pnpm smoke:dev-launch` checks delayed listener startup, redirect, isolated journal creation and shutdown. Neither verifies live credentials.
+Run `pnpm test tests/notion-oauth.test.ts tests/notion-discovery-cache.test.ts` and [the Notion journey](../.agents/skills/verify-gitorian/features/connections.md#notion). The journey simulates browser and provider responses. `pnpm smoke:dev-launch` checks delayed listener startup, redirect, isolated journal creation and shutdown. Neither verifies live credentials.
 
 ## Production setup and release deployment
 

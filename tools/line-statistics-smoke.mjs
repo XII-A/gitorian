@@ -68,12 +68,14 @@ app.on('browser-window-created', (_, window) => {
         }
         const click = async (selector, text) => {
             record({ click: selector, text })
-            const point = await js(`(() => {
+            const zoom = window.webContents.getZoomFactor()
+            const point = await js(`(async () => {
                 const element = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(element => ${JSON.stringify(text ?? '')} === '' || element.textContent.includes(${JSON.stringify(text ?? '')}))
                 if (!element) throw new Error('Missing target: ' + ${JSON.stringify(selector)})
-                element.scrollIntoView({block:'center'})
+                element.scrollIntoView({block:'center', behavior:'instant'})
+                await new Promise(requestAnimationFrame)
                 const rect = element.getBoundingClientRect()
-                return {x:Math.round(rect.x+rect.width/2), y:Math.round(rect.y+rect.height/2)}
+                return {x:Math.round((rect.x+rect.width/2)*${zoom}), y:Math.round((rect.y+rect.height/2)*${zoom})}
             })()`)
             window.webContents.sendInputEvent({ type: 'mouseMove', ...point })
             window.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
@@ -327,33 +329,22 @@ app.on('browser-window-created', (_, window) => {
             // Explicit visual fixture; OS appearance no longer selects the app theme.
             await js(`document.documentElement.dataset.theme='light'; true`)
             await key('Escape')
-            window.setMinimumSize(320, 640)
-            window.setSize(390, 850)
-            await pause(300)
-            await breakdown()
-            await assert(
-                `(() => {const r=document.querySelector('.change-statistics-popover').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()`,
-                'Narrow popover stays inside the viewport'
-            )
-            await shot('hub-pr-narrow')
-            await key('Escape')
-            window.setSize(320, 850)
-            await breakdown()
-            await assert(
-                `(() => {const r=document.querySelector('.change-statistics-popover').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()`,
-                'Breakdown reflows at 320px'
-            )
-            await shot('hub-pr-320')
-            await key('Escape')
-            window.setSize(1440, 1000)
-            window.webContents.setZoomFactor(2)
-            await breakdown()
-            await assert(
-                `(() => {const r=document.querySelector('.change-statistics-popover').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()`,
-                'Breakdown remains reachable at 200% zoom'
-            )
-            await shot('hub-pr-zoom')
-            await key('Escape')
+            const [minimumWidth] = window.getMinimumSize()
+            for (const { width, height, zoom, name } of [
+                { width: minimumWidth, height: 850, zoom: 1, name: 'minimum' },
+                { width: 1440, height: 1000, zoom: 2, name: 'zoom' }
+            ]) {
+                window.setContentSize(width, height)
+                window.webContents.setZoomFactor(zoom)
+                await wait(`Math.abs(innerWidth - ${width / zoom}) <= 2`)
+                await breakdown()
+                await assert(
+                    `(() => {const r=document.querySelector('.change-statistics-popover').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()`,
+                    `Breakdown stays inside the window at ${width}px and ${zoom * 100}% zoom`
+                )
+                await shot(`hub-pr-${name}`)
+                await key('Escape')
+            }
             window.webContents.setZoomFactor(1)
             nativeTheme.themeSource = 'dark'
             await js(`document.documentElement.dataset.theme='dark'; true`)
@@ -557,7 +548,7 @@ app.on('browser-window-created', (_, window) => {
                 JSON.stringify(
                     {
                         passed: true,
-                        checks: 'Commit/PR totals, category breakdown, binary exclusion, error/retry, pointer/keyboard, light/dark/narrow, selected runtime/test diff, persisted reopen',
+                        checks: 'Commit/PR totals, category breakdown, binary exclusion, error/retry, pointer/keyboard, light/dark/minimum width, selected runtime/test diff, persisted reopen',
                         transport: 'GitHub responses are an offline simulation; no external requests'
                     },
                     null,

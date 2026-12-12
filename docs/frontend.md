@@ -6,7 +6,7 @@ Start in [App.tsx](../src/renderer/App.tsx) for navigation, IPC replies and rest
 
 - Reuse the [installed Arc components](../src/renderer/components/arc/) and their local props. [src.tsx](../src/renderer/src.tsx) loads foundation and fonts once. Use semantic color, type, spacing and radius tokens, shared motion tokens and page stylesheets. Keep CSS module internals private.
 - Body and display use bundled Geist Sans. Use Geist Mono for code, paths and identifiers, tabular figures for changing numbers and system fallbacks for scripts and emoji. Keep dark startup independent of the OS and preserve light tokens.
-- Use Arc Accordion for disclosure, Popover for optional content, Tooltip for short hints and named ScrollArea viewports for constrained lists. Keep native text editing and scrolling intact. Restore focus after dismissal. Support keyboard, zoom, narrow windows, reduced motion and reduced transparency.
+- Use Arc Accordion for disclosure, Popover for optional content, Tooltip for short hints and named ScrollArea viewports for constrained lists. Keep native text editing and scrolling intact. Restore focus after dismissal. Support keyboard, zoom, [desktop window sizes](../.agents/skills/verify-gitorian/features/README.md), reduced motion and reduced transparency.
 - Show actionable errors at their point of recovery. Keep raw diagnostics out of the UI. Background polling stays quiet. A failed diff leaves other tabs usable and preserves cached evidence. Distinguish loading, missing evidence, failure and a confirmed empty result.
 - Preserve snapshot versions, restore fences and unchanged record references. Apply incoming snapshots as transitions. Avoid synchronous list layout or full-row renders during typing, polling and pointer movement.
 

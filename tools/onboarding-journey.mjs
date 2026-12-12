@@ -154,7 +154,7 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
         await wait(`!document.querySelector('.settings')`)
         await pause(350)
     }
-    window.setMinimumSize(300, 400)
+    const [minimumWidth] = window.getMinimumSize()
     const setupCard = `document.querySelector('section[data-controlled]')`
     const actStep = async (id) => {
         const row = `${setupCard}.querySelector('[data-step="${id}"]')`
@@ -293,7 +293,7 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
             });
         })()`)
         })
-        for (const width of [320, 390, 768, 1024, 1440]) {
+        for (const width of [minimumWidth, 1440]) {
             window.setContentSize(width, 1000)
             await pause(150)
             const bounds = await js(
@@ -311,29 +311,25 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
                 const rect=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}};
                 return {title:rect(row.querySelector('[data-title]')),description:rect(row.querySelector('p')),action:rect(row.querySelector('[data-primary]'))};
             })()`)
-            if (width >= 768 && layout.action.left < layout.description.right)
+            if (layout.action.left < layout.description.right)
                 throw new Error(`Wide action is not beside its copy: ${JSON.stringify(layout)}`)
-            if (width <= 390 && layout.action.top < layout.description.bottom)
-                throw new Error(`Narrow action overlaps its copy: ${JSON.stringify(layout)}`)
             const preview = await js(`(() => {
                 const node=document.querySelector('.hub-activity-preview'); const r=node.getBoundingClientRect();
-                return {left:r.left,right:r.right,viewport:innerWidth,sidebar:getComputedStyle(node.querySelector('.hub-preview-projects')).display};
+                return {left:r.left,right:r.right,viewport:innerWidth};
             })()`)
-            if (
-                preview.left < 0 ||
-                preview.right > Number(preview.viewport) + 1 ||
-                (width <= 768 && preview.sidebar !== 'none')
-            )
-                throw new Error(`Preview overflow or narrow sidebar: ${JSON.stringify(preview)}`)
+            if (preview.left < 0 || preview.right > Number(preview.viewport) + 1)
+                throw new Error(`Preview overflow: ${JSON.stringify(preview)}`)
             geometry.push({ theme, width, ...bounds, layout, preview })
-            if ([390, 1440].includes(width)) await shot(`layout-${theme}-${width}`)
+            await shot(`layout-${theme}-${width}`)
         }
     }
     window.setContentSize(1280, 900)
     window.webContents.setZoomFactor(2)
     await pause(200)
     await shot('layout-200-percent')
-    await assert(`${setupCard}.getBoundingClientRect().right <= innerWidth + 1`)
+    await assert(
+        `${setupCard}.getBoundingClientRect().right <= innerWidth + 1 && getComputedStyle(document.querySelector('.hub-preview-projects')).display === 'none'`
+    )
     window.webContents.setZoomFactor(1)
     await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
         features: [
@@ -402,13 +398,13 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
         await assert(
             `(() => {const nodes=Array.from(document.querySelectorAll('.hub-utility-icons button')); const trigger=document.querySelector('.hub-setup-trigger').getBoundingClientRect(); return nodes.some(n=>n.matches('.history-trigger')) && nodes.every(n=>n.getBoundingClientRect().left >= trigger.right - 1)})()`
         )
-        window.setContentSize(320, 900)
+        window.setContentSize(minimumWidth, 900)
         await pause(200)
         await assert(
             `(() => {const r=document.querySelector('.hub-setup-popover').getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth+1})()`
         )
-        await shot('05b-narrow-popover')
-        await checkHeaderShape('narrow-continue-setup')
+        await shot('05b-minimum-popover')
+        await checkHeaderShape('minimum-continue-setup')
         window.setContentSize(1280, 900)
         await pause(200)
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
@@ -512,7 +508,7 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
                     'real repository import',
                     'completed reload and later disconnect',
                     'existing profile',
-                    'themes, narrow widths, reduced motion, zoom'
+                    'themes, desktop widths, reduced motion, zoom'
                 ]
             },
             null,

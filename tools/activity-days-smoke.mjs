@@ -1,3 +1,4 @@
+import { resizeToMinimum } from './wait-for-renderer.mjs'
 import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { app, dialog } from 'electron'
@@ -426,12 +427,10 @@ app.on('browser-window-created', (_, window) => {
                 )
                 record(`${surface}: week selection resets day and disclosures`, true)
             }
-            window.setMinimumSize(0, 0)
-            window.setContentSize(390, 900)
-            await pause(400)
+            await resizeToMinimum(window)
             assert.ok(await js(`document.documentElement.scrollWidth<=window.innerWidth`))
             await shot('activity-days.png')
-            record('390px workspace has no page overflow', true)
+            record('Minimum-size Workspace has no page overflow', true)
             writeFileSync(
                 join(output, 'journey.json'),
                 JSON.stringify(

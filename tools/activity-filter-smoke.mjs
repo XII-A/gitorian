@@ -132,7 +132,8 @@ app.on('browser-window-created', (_, window) => {
             key('Down')
             await wait(`document.activeElement?.getAttribute('aria-expanded')==='true'`)
             const originalSize = window.getContentSize()
-            window.setContentSize(originalSize[0], 420)
+            const [, minimumHeight] = window.getMinimumSize()
+            window.setContentSize(originalSize[0], minimumHeight)
             await new Promise((done) => setTimeout(done, 500))
             const menuFitsAfterResize = await js(
                 `(()=>{const list=document.getElementById(document.activeElement.getAttribute('aria-controls'));const option=list.querySelectorAll('[role="option"]')[7];const r=option.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&(hit===option||option.contains(hit))})()`
@@ -293,7 +294,7 @@ app.on('browser-window-created', (_, window) => {
             await js(chartButton('survey-builder') + '.focus({preventScroll:true})')
             // Reserve a long timeline for the scroll capture.
             await js(`document.querySelector('.hub-timeline').style.minHeight='1200px'`)
-            window.setContentSize(originalSize[0], 420)
+            window.setContentSize(originalSize[0], minimumHeight)
             await new Promise((done) => setTimeout(done, 500))
             writeFileSync(join(output, 'hub-filters-resting.png'), (await window.webContents.capturePage()).toPNG())
             await wait(`!!document.querySelector('.hub-header-sky canvas[data-ready]')`)
@@ -629,17 +630,17 @@ app.on('browser-window-created', (_, window) => {
             await wait(`!document.querySelector('[data-floating]')`)
             await js(chartButton('developer-docs') + '.click()')
             await wait(`document.querySelector('.project-filter button')?.title==='All projects'`)
-            // Reset while the wide viewport still owns the scroll position. Resizing first can clamp the
-            // old scroll and skip the sentinel before the narrow jump under test has even started.
+            // Let the sentinel re-enter the viewport before moving it below the scroll root.
+            // Otherwise the reset itself can skip both observer thresholds.
             await js(`document.querySelector('.hub-timeline').style.minHeight='1200px'
                 document.querySelector('.hub-scroll').firstElementChild.scrollTop=0`)
             await wait(`document.querySelector('.hub-scroll').firstElementChild.scrollTop===0 &&
                 !document.querySelector('.hub-filter-dock[data-stuck]')`)
-            window.setMinimumSize(0, 0)
-            window.setContentSize(356, 700)
-            await wait(
-                `innerWidth===356 && !document.querySelector('.hub-filter-dock').hasAttribute('data-stuck') && !!document.querySelector('.hub-filter-dock .activity-filter-arrow')`
-            )
+            await js(`Object.assign(document.querySelector('.hub-timeline').style, {
+                marginBlockStart:'100vh', width:'320px'
+            }); true`)
+            await wait(`!document.querySelector('.hub-filter-dock[data-stuck]') &&
+                !!document.querySelector('.hub-filter-dock .activity-filter-arrow')`)
             await js(`(()=>{const v=document.querySelector('.hub-scroll').firstElementChild
                 const top=document.querySelector('.hub-filter-sentinel').getBoundingClientRect().top
                 if(top<=v.getBoundingClientRect().bottom) throw new Error('The jump must start with the sentinel below the viewport')

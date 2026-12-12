@@ -276,7 +276,7 @@ app.once('browser-window-created', (_, win) => {
             const viewportChecks = []
             const keyboardChecks = []
             const originalSize = win.getContentSize()
-            win.setMinimumSize(300, 400)
+            const [minimumWidth] = win.getMinimumSize()
             win.webContents.debugger.attach('1.3')
             const send = (method, params) => win.webContents.debugger.sendCommand(method, params)
             await send('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -329,7 +329,7 @@ app.once('browser-window-created', (_, win) => {
                 )
                 assert.ok(box.top >= 0 && box.top < box.height - 44, JSON.stringify(box))
                 assert.ok(box.rows.every((h) => h >= 44))
-                if (name === '320') assert.equal(box.viewport, 320)
+                assert.ok(Math.abs(box.viewport - size[0] / zoom) <= 2, JSON.stringify(box))
                 assert.equal(win.webContents.getZoomFactor(), zoom)
                 viewportChecks.push({ surface, name, zoom, ...box })
                 await shot(String(surface) + '-' + String(name))
@@ -583,7 +583,7 @@ app.once('browser-window-created', (_, win) => {
                         "matchMedia('(prefers-reduced-motion: reduce)').matches && matchMedia('(prefers-color-scheme: light)').matches && document.documentElement.dataset.theme === 'dark'"
                     )
                 )
-                await inspectSize(surface, [320, 850], 1, '320')
+                await inspectSize(surface, [minimumWidth, 850], 1, 'minimum')
                 await inspectSize(surface, [1280, 900], 2, 'zoom-200')
                 await send('Emulation.setEmulatedMedia', { features: [] })
                 win.webContents.setZoomFactor(1)
@@ -655,7 +655,7 @@ app.once('browser-window-created', (_, win) => {
                 assert.deepEqual(requests.slice(before), [pr.url])
                 await key('Tab', 'Tab', 9, 8)
                 await wait("document.activeElement.matches('button.pr-week-row:focus-visible')")
-                if (surface === 'workspace') await inspectSize(surface, [320, 850], 1, '320')
+                if (surface === 'workspace') await inspectSize(surface, [minimumWidth, 850], 1, 'minimum')
                 await key(' ', 'Space', 32)
                 if (surface === 'hub') {
                     await wait("document.querySelector('.hub-detail-dialog')?.innerText.includes('Commit message')")
@@ -711,10 +711,10 @@ app.once('browser-window-created', (_, win) => {
                     assert.ok(
                         await js(`(() => {
                         const {top, bottom} = document.activeElement.getBoundingClientRect()
-                        return innerWidth === 320 && top >= 0 && bottom <= innerHeight
+                        return Math.abs(innerWidth - ${minimumWidth}) <= 2 && top >= 0 && bottom <= innerHeight
                     })()`)
                     )
-                    await shot('workspace-narrow-commit')
+                    await shot('workspace-minimum-commit')
                     win.setContentSize(...originalSize)
                     await click(el('[aria-label="Pop out diff"]'))
                     await wait(el('.ws-detached-status'))
@@ -723,7 +723,8 @@ app.once('browser-window-created', (_, win) => {
                     const closed = new Promise((resolve) => popup.once('closed', resolve))
                     win.focus()
                     await click(row(title))
-                    await inspectSize(surface, [320, 850], 1, '320')
+                    await inspectSize(surface, [minimumWidth, 850], 1, 'minimum')
+                    await click(el('.ws-inspector [role=tab][aria-selected=true]'))
                     await tabTo(local)
                     await key(' ', 'Space', 32)
                     await Promise.race([closed, pause(5000)])
