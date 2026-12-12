@@ -389,15 +389,14 @@ app.once('browser-window-created', (_, win) => {
                 )
             )
             const size = win.getContentSize()
-            win.setMinimumSize(0, 0)
-            for (const width of [390, 768, 1024, 1440]) {
+            for (const width of [win.getMinimumSize()[0], 1440]) {
                 win.setContentSize(width, size[1])
                 await pause(100)
                 assert.ok(
                     await js(`(() => {
                     const dialog = document.querySelector('[role=dialog]')
                     const r = dialog.getBoundingClientRect()
-                    return r.left >= 0 && r.right <= innerWidth + 1 && dialog.scrollWidth <= dialog.clientWidth
+                    return Math.abs(innerWidth - ${width}) <= 2 && r.left >= 0 && r.right <= innerWidth + 1 && dialog.scrollWidth <= dialog.clientWidth
                 })()`)
                 )
             }

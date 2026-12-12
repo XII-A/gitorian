@@ -15,7 +15,7 @@ Exercise both Weekly Hub and Workspace when behavior is shared. The week picker,
 
 Click a day bar, waffle cell or legend item twice to filter and reset. Repeat with arrows and Enter or Space. Verify counts for kind, search, Day and multiple Projects, including duplicate names. Clear search and reset to All projects. Open weekly line totals by keyboard. Review exclusions, unavailable counts and partial coverage separately from per-file totals.
 
-Check narrow widths, 200% zoom and reduced motion. Keep chips on one row, overflow arrows only where needed and the selected chip visible. Tab should scroll the strip without moving the overview. Both groups dock together. Verify centered placement, row clearance, sticky day labels and the overflow fallback. Keep the header sky stable across scroll and return.
+Check constrained filter strips, 200% zoom and reduced motion. Keep chips on one row, overflow arrows only where needed and the selected chip visible. Tab should scroll the strip without moving the overview. Both groups dock together. Verify centered placement, row clearance, sticky day labels and the overflow fallback. Keep the header sky stable across scroll and return.
 
 Hold Projects open while toggling items. Search and popup stay fixed. Scrolling the option list or clamping a shorter timeline must keep the picker open. Move the page up to 20px, then farther. It closes only past the threshold. Check the closing surface tracks its chip through scrolling, compaction and rapid reopening, with no label jump. For exact motion and geometry bounds see [the harness](../../../../tools/activity-filter-smoke.mjs).
 

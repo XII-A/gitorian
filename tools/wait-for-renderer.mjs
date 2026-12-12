@@ -7,6 +7,15 @@ export async function waitForRenderer(ready, description, timeout = 5000) {
     }
 }
 
+export async function resizeToMinimum(window) {
+    const [width, height] = window.getMinimumSize()
+    window.setContentSize(width, height)
+    // Windows can round the content bounds at fractional display scales.
+    await window.webContents.executeJavaScript(`(${waitForRenderer})(() =>
+        Math.abs(innerWidth - ${width}) <= 2 && Math.abs(innerHeight - ${height}) <= 2,
+        'minimum window size')`)
+}
+
 export async function waitForDiffLine(window, text) {
     await window.webContents.executeJavaScript(`(${waitForRenderer})(() =>
         Array.from(document.querySelectorAll('.diff-viewer diffs-container')).some(node =>

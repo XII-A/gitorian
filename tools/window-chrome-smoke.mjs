@@ -414,8 +414,7 @@ app.on('browser-window-created', (_, window) => {
             // Exercise the real workspace bounds/IPC path at both header layouts
             // and at non-default page zoom. Top-edge approach over the breadcrumb
             // must stay clear, while the rest of the title bar remains usable.
-            window.setMinimumSize(600, 640)
-            for (const width of [1560, 1000]) {
+            for (const width of [1560, window.getMinimumSize()[0]]) {
                 window.setContentSize(width, 800)
                 for (const zoom of [1, 1.25]) {
                     window.webContents.setZoomFactor(zoom)

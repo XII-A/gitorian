@@ -9,7 +9,6 @@ export async function onboardingDisclosureJourney({ window, output, js, wait }) 
     const failures = []
     const setup = `document.querySelector('section[data-controlled]')`
     await wait(`!!document.querySelector('.hub-preview-heading p')`)
-    window.setMinimumSize(320, 400)
     window.setContentSize(1280, 900)
     await pause(150)
     const capture = async (name, expression) => {

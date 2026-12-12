@@ -1,6 +1,6 @@
 # Connections
 
-Use Settings → Connections with simulated providers. Record only redacted requests, account assignments and persisted results. Check desktop and narrow layouts.
+Use Settings → Connections with simulated providers. Record only redacted requests, account assignments and persisted results.
 
 ## GitHub and GitLab
 
@@ -13,4 +13,4 @@ Use `tests/connections.test.ts` for provider lifetimes, rotation and account iso
 
 ## Notion
 
-`pnpm verify notion` exercises real loopback, handler, IPC, vault and journal boundaries with simulated provider and browser responses. Check page discovery, search, tree expansion, link lookup, selection and explicit creation. Cancel, retry, reconnect and disconnect. Confirm the saved page and icon after reload and no duplicate on recovery. Review narrow layout, keyboard focus and avatar handoff. See [OAuth setup](../../../../docs/notion-oauth.md) for configuration.
+`pnpm verify notion` exercises real loopback, handler, IPC, vault and journal boundaries with simulated provider and browser responses. Check page discovery, search, tree expansion, link lookup, selection and explicit creation. Cancel, retry, reconnect and disconnect. Confirm the saved page and icon after reload and no duplicate on recovery. Review keyboard focus and avatar handoff. Set `GITORIAN_VERIFY_MOTION=stress` for long names and reduced motion at minimum window width. See [OAuth setup](../../../../docs/notion-oauth.md) for configuration.

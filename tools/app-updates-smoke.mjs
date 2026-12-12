@@ -391,23 +391,22 @@ app.on('browser-window-created', (_, window) => {
                 'Writing remains responsive under the throttled real download'
             )
             assert(handoffs.length === 0, 'Download completion never launches the installer')
-            window.setMinimumSize(0, 0)
-            window.setContentSize(320, 780)
+            const [minimumWidth] = window.getMinimumSize()
+            window.setContentSize(minimumWidth, 780)
             await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
                 features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
             })
             await wait(
-                `innerWidth===320 && matchMedia('(prefers-reduced-motion: reduce)').matches && (${toastLayout}).actionBelow`
+                `Math.abs(innerWidth - ${minimumWidth}) <= 2 && matchMedia('(prefers-reduced-motion: reduce)').matches && (${toastLayout}).fits`
             )
-            await shot('05-narrow-update-ready-toast')
-            const narrowToast = await js(toastLayout)
+            await shot('05-minimum-update-ready-toast')
+            const minimumToast = await js(toastLayout)
             assert(
-                narrowToast.fits && narrowToast.descriptionLines === 1,
-                'Ready toast keeps its single-line explanation and both controls visible at 320px with reduced motion'
+                minimumToast.fits && minimumToast.descriptionLines === 1,
+                'Ready toast keeps its single-line explanation and both controls visible at minimum width with reduced motion'
             )
-            window.setContentSize(640, 780)
             window.webContents.setZoomFactor(2)
-            await wait(`innerWidth===320 && (${toastLayout}).fits && (${toastLayout}).actionBelow`)
+            await wait(`Math.abs(innerWidth - ${minimumWidth / 2}) <= 1 && (${toastLayout}).fits`)
             record({ assertion: 'Ready toast copy and both controls fit at 200% zoom', passed: true })
             window.webContents.focus()
             window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'T', modifiers: ['alt'] })
@@ -508,7 +507,7 @@ app.on('browser-window-created', (_, window) => {
                 )),
                 'Renderer reload preserves header access without repeating the ready toast'
             )
-            window.setContentSize(390, 780)
+            window.setContentSize(minimumWidth, 780)
             await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
                 features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
             })
@@ -525,9 +524,9 @@ app.on('browser-window-created', (_, window) => {
                 await js(
                     `(()=>{const r=document.querySelector('.app-update-popover').getBoundingClientRect();return r.left>=0 && r.right<=innerWidth})()`
                 ),
-                'Keyboard popover fits at 390px with reduced motion'
+                'Keyboard popover fits at minimum width with reduced motion'
             )
-            await shot('08-narrow-popover')
+            await shot('08-minimum-popover')
             await escape()
             await wait(`document.activeElement?.getAttribute('aria-label')==='Update ready'`)
             assert(

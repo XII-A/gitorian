@@ -17,7 +17,7 @@ Use a disposable journal. Open the selected week from the Hub, start an empty we
 - Type and paste fenced code, select a language by keyboard, copy exact whitespace, wrap, unwrap and undo. Reopen and check language and source, including an unknown language. Readers allow copy and local wrapping without editing.
 - Right-click and use Shift+F10 in title, body and read-only text. Test rich cut, undo, paste and pointer selection. Select All starts within a paragraph, list or code block and escalates on repetition. Moving the caret resets it. Check spelling suggestions and learning in prose, suppression in code, focus return and the spellcheck preference.
 - `pnpm verify citations` replaces a saved selection. Inspect, cite, continue typing and undo. Verify the palette with a GitLab reference such as `!127`, Home/End after scrolling, modified Enter and Escape. Try drag/drop, detached citation, provider links and local reference windows. Local citations publish as labels.
-- Check `:rocket`, `/emoji`, search, category tabs, rapid scrolling, Escape and Recent after reopening. Test narrow, zoomed and RTL layouts. A fresh read-only entry should not load the editor atlas.
+- Check `:rocket`, `/emoji`, search, category tabs, rapid scrolling, Escape and Recent after reopening. Check the picker in a constrained editor pane, at 200% zoom and in RTL layouts. A fresh read-only entry should not load the editor atlas.
 
 ## Images and language
 

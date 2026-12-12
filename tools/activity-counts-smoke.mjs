@@ -1,3 +1,4 @@
+import { resizeToMinimum } from './wait-for-renderer.mjs'
 import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { app, dialog } from 'electron'
@@ -139,15 +140,13 @@ app.on('browser-window-created', (_, window) => {
                 await js(`document.querySelector('.activity-day-toggle').textContent.includes('Show 5 more')`),
                 true
             )
-            window.setMinimumSize(0, 0)
-            window.setContentSize(390, 900)
-            await pause(200)
+            await resizeToMinimum(window)
             assert.ok(
                 await js(`Array.from(document.querySelectorAll('.hub-stats strong')).every(strong=>{
                 const size=getComputedStyle(strong).fontSize;
                 return Array.from(strong.querySelectorAll('span')).filter(n=>!n.childElementCount&&/^[0-9]$/.test(n.textContent)&&getComputedStyle(n).position==='absolute').every(n=>getComputedStyle(n).fontSize===size);
             })`),
-                'Summary digits must retain their larger typography at narrow widths'
+                'Summary digits must retain their larger typography at minimum window size'
             )
             writeFileSync(join(output, 'journey.json'), JSON.stringify({ passed: true }))
             window.close()

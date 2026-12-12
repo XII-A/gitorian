@@ -32,4 +32,4 @@ If the checkout lacks a suitable item, check the [Arc catalog](https://uiarc.dev
 
 ## Review
 
-Check [accessibility](accessibility.md) and the [affected desktop journey](../verify-gitorian/features/README.md). Exercise keyboard and pointer paths, focus return, narrow widths, zoom, long values, reduced motion, and loading, empty, error and success states. Run focused checks under the [coding standards](../../../CODING_STANDARDS.md).
+Check [accessibility](accessibility.md) and the [affected desktop journey](../verify-gitorian/features/README.md). Exercise keyboard and pointer paths, focus return, constrained panels, zoom, long values, reduced motion, and loading, empty, error and success states. Run focused checks under the [coding standards](../../../CODING_STANDARDS.md).

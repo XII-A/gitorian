@@ -37,7 +37,6 @@ const record = (event) =>
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 const notionOnly = process.env.GITORIAN_VERIFY_SERVICE === 'notion'
 const stressMotion = process.env.GITORIAN_VERIFY_MOTION === 'stress'
-const narrowViewport = stressMotion || process.env.GITORIAN_VERIFY_VIEWPORT === 'narrow'
 const githubLogin = stressMotion ? 'gitorian-fixture-with-a-long-github-name' : 'gitorian-fixture'
 let notionName = stressMotion ? 'Weekly journal with an exceptionally long integration name' : 'Weekly journal'
 let attempt = 0
@@ -525,7 +524,6 @@ https.request = (target, options, receive) => {
 syncBuiltinESMExports()
 let checking = false
 app.on('browser-window-created', (_, window) => {
-    window.setMinimumSize(320, 400)
     window.webContents.setBackgroundThrottling(false)
     window.webContents.once('did-finish-load', async () => {
         window.setContentSize(1280, 900)
@@ -756,9 +754,10 @@ app.on('browser-window-created', (_, window) => {
                 return
             }
             await openConnections()
-            window.setMinimumSize(320, 400)
-            window.setContentSize(narrowViewport ? 390 : 1280, 900)
-            await wait(`Math.abs(innerWidth - ${narrowViewport ? 390 : 1280}) <= 1`)
+            const [minimumWidth] = window.getMinimumSize()
+            const notionWidth = stressMotion ? minimumWidth : 1280
+            window.setContentSize(notionWidth, 900)
+            await wait(`Math.abs(innerWidth - ${notionWidth}) <= 2`)
             record({
                 notionViewport: await js(
                     `({width:innerWidth,height:innerHeight,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches})`
@@ -824,17 +823,22 @@ app.on('browser-window-created', (_, window) => {
             )
             if (!initialSearchStarted) throw new Error('Initial search fixture was not held')
             const loadingLayouts = []
-            for (const width of [320, 390, 768, 1024, 1440]) {
+            for (const width of [minimumWidth, 1440]) {
                 window.setContentSize(width, 900)
                 await pause(400)
                 const layout = await js(
                     `(() => {const skeleton=document.querySelector('.notion-picker-status');const r=skeleton.getBoundingClientRect();return {width:innerWidth,left:r.left,right:r.right,overflow:document.documentElement.scrollWidth>innerWidth}})()`
                 )
-                if (layout.left < 0 || layout.right > Number(layout.width) + 1 || layout.overflow)
+                if (
+                    Math.abs(layout.width - width) > 2 ||
+                    layout.left < 0 ||
+                    layout.right > Number(layout.width) + 1 ||
+                    layout.overflow
+                )
                     throw new Error(`Loading rows overflow: ${JSON.stringify(layout)}`)
                 loadingLayouts.push(layout)
                 await assertActionsFit('Notion')
-                if (width === 320) await shot('notion-loading-320', 100, 'notion')
+                if (width === minimumWidth) await shot('notion-loading-minimum', 100, 'notion')
             }
             window.setContentSize(1280, 900)
             window.webContents.setZoomFactor(2)
@@ -842,7 +846,7 @@ app.on('browser-window-created', (_, window) => {
             await assertActionsFit('Notion')
             await shot('notion-loading-zoom', 100, 'notion')
             window.webContents.setZoomFactor(1)
-            window.setContentSize(narrowViewport ? 390 : 1280, 900)
+            window.setContentSize(notionWidth, 900)
             await js(
                 `document.documentElement.dataset.theme='light';document.documentElement.dataset.accent='blue';true`
             )
@@ -1167,7 +1171,7 @@ app.on('browser-window-created', (_, window) => {
                     'fixture-existing'
             )
                 throw new Error('Existing selection did not save without creating a page')
-            if (!narrowViewport) {
+            if (!stressMotion) {
                 window.webContents.sendInputEvent({ type: 'mouseMove', x: 30, y: 300 })
                 // Inspect the resting state independently of the retained keyboard-focus fill.
                 await js(`${notionScope}.querySelector('[aria-label^="Change journal page:"]').blur()`)
@@ -1201,7 +1205,7 @@ app.on('browser-window-created', (_, window) => {
                 await shot('notion-selector-hover', 0, 'notion')
                 window.webContents.sendInputEvent({ type: 'mouseMove', x: 30, y: 300 })
                 const originalSize = window.getContentSize()
-                for (const width of [768, 1024, 1440]) {
+                for (const width of [minimumWidth, 1440]) {
                     window.setContentSize(width, originalSize[1])
                     await pause(400)
                     await assertActionsFit('Notion')
@@ -1500,11 +1504,7 @@ app.on('browser-window-created', (_, window) => {
                               'clipboard failure',
                               'disconnect IPC failures'
                           ],
-                    motionVariant: stressMotion
-                        ? 'narrow-reduced-long-names'
-                        : narrowViewport
-                          ? 'narrow-normal'
-                          : 'desktop-normal',
+                    motionVariant: stressMotion ? 'minimum-reduced-long-names' : 'desktop-normal',
                     protectedStorage: initial.connections.protectedStorage
                 })
             )

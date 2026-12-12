@@ -4,7 +4,7 @@ Use `pnpm verify app-updates` on Windows. The real updater downloads a throttled
 
 - Check that unsupported, idle, checking, downloading, corrupt, failed and installing states keep the header clear. Repeated checks must not duplicate downloads. Exclude prereleases and downgrades.
 - Type through an autosave during download. Preserve editor identity, focus and text. Check `writing-performance.json` for input-to-paint p95 below 100 ms, worst input below 350 ms and frame gaps below 500 ms.
-- Once ready, check both headers and a single toast per version without focus theft. Test Alt+T, Tab, dismissal, Escape, navigation, reload, 320px, 200% zoom and reduced motion. Dismissal leaves the header action available.
+- Once ready, check both headers and a single toast per version without focus theft. Test Alt+T, Tab, dismissal, Escape, navigation, reload, minimum window width, 200% zoom and reduced motion. Dismissal leaves the header action available.
 - Update now must checkpoint the final keystroke. Pending images, unsaved Settings or failed saves block installation. Simulate launch failure, check editing resumes without quitting, then retry. Compare `installer-handoff.json` and the closed database with the final writing. Use the application-work and database-worker tests for draining and durability.
 
 ## Actual unsigned installation and restart

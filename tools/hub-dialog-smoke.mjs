@@ -200,9 +200,8 @@ app.on('browser-window-created', (_, window) => {
             /**
              * @param {'GitHub' | 'GitLab'} provider
              * @param {'light' | 'dark'} theme
-             * @param {boolean} stacked
              */
-            const hoverSourceLink = async (provider, theme, stacked) => {
+            const hoverSourceLink = async (provider, theme) => {
                 await js(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
                 const layout = await js(`(() => {
                     const link = ${sourceLink}
@@ -221,12 +220,14 @@ app.on('browser-window-created', (_, window) => {
                         point: {x:box.x + box.width / 2, y:box.y + box.height / 2},
                         label: link.innerText.trim(), radius: getComputedStyle(button).borderRadius, color, backgroundColor,
                         aligned: Math.abs(text.getBoundingClientRect().left - gutter) <= 1 && box.top === action.top,
-                        stacked: box.bottom <= action.top && box.left === action.left && box.right === action.right &&
-                            Math.abs(box.left - gutter) <= 1 && box.right <= innerWidth
+                        fits: box.right <= action.left && action.right <= innerWidth && [link, button].every(control => {
+                            const icon = control.querySelector('svg').getBoundingClientRect()
+                            return Math.abs(icon.width - 16) < 0.1 && icon.right <= control.getBoundingClientRect().right
+                        })
                     }
                 })()`)
                 assert.equal(layout.label, 'View on ' + provider)
-                assert.ok(stacked ? layout.stacked : layout.aligned, JSON.stringify(layout))
+                assert.ok(layout.aligned && layout.fits, JSON.stringify(layout))
                 await cdp.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', ...layout.point })
                 await wait(
                     `${sourceLink}.matches(':hover') && getComputedStyle(${sourceLink}).backgroundColor === ${JSON.stringify(layout.backgroundColor)}`
@@ -238,8 +239,8 @@ app.on('browser-window-created', (_, window) => {
                 assert.equal(style.textDecorationLine, 'none')
                 assert.equal(style.color, layout.color)
                 assert.equal(style.borderRadius, layout.radius)
-                record({ action: 'Hover source link', provider, theme, stacked, layout, style })
-                await captureDialog('source-hover-' + (stacked ? 'narrow' : theme))
+                record({ action: 'Hover source link', provider, theme, layout, style })
+                await captureDialog(`source-hover-${provider}-${theme}`)
                 return { point: layout.point, ...style }
             }
             window.setContentSize(1280, 880)
@@ -286,17 +287,17 @@ app.on('browser-window-created', (_, window) => {
                     await wait(`document.querySelector('.hub-detail-branch-viewport').scrollTop > 0`)
                 }
                 if (index === 2) {
-                    window.setMinimumSize(300, 400)
-                    for (const width of [1440, 1024, 768, 390, 320]) {
+                    const [minimumWidth] = window.getMinimumSize()
+                    for (const width of [1440, minimumWidth]) {
                         window.setContentSize(width, 810)
                         await wait(`Math.abs(innerWidth - ${width}) <= 2`)
                         await assertBranchLayout()
                     }
-                    window.setContentSize(1024, 810)
                     window.webContents.setZoomFactor(2)
-                    await wait('Math.abs(innerWidth - 512) <= 2')
+                    await wait(`Math.abs(innerWidth - ${minimumWidth / 2}) <= 1`)
                     await assertBranchLayout()
                     window.webContents.setZoomFactor(1)
+                    await wait(`Math.abs(innerWidth - ${minimumWidth}) <= 2`)
                 }
                 await js(
                     `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}))`
@@ -306,26 +307,9 @@ app.on('browser-window-created', (_, window) => {
                 )
                 if (index === 0 || index === 2) {
                     await js("document.querySelector('.hub-detail-dialog').focus()")
-                    if (index === 0) await hoverSourceLink('GitHub', 'light', false)
-                    else {
-                        // Just above the stacking breakpoint both labels and their icons still need to fit.
-                        window.setContentSize(390, 810)
-                        await wait('Math.abs(innerWidth - 390) <= 2')
-                        await wait(`(() => {
-                            const link = ${sourceLink}
-                            const button = link.closest('footer').querySelector('button')
-                            return [link, button].every(control => {
-                                const icon = control.querySelector('svg').getBoundingClientRect()
-                                return Math.abs(icon.width - 16) < 0.1 && icon.right <= control.getBoundingClientRect().right
-                            }) && link.getBoundingClientRect().right <= button.getBoundingClientRect().left
-                        })()`)
-                        window.setContentSize(320, 810)
-                        await wait('Math.abs(innerWidth - 320) <= 2')
-                    }
+                    if (index === 0) await hoverSourceLink('GitHub', 'light')
                     const { point, color, transitionProperty } =
-                        index === 0
-                            ? await hoverSourceLink('GitHub', 'dark', false)
-                            : await hoverSourceLink('GitLab', 'dark', true)
+                        index === 0 ? await hoverSourceLink('GitHub', 'dark') : await hoverSourceLink('GitLab', 'dark')
                     await cdp.sendCommand('Input.dispatchMouseEvent', {
                         type: 'mousePressed',
                         button: 'left',
