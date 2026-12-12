@@ -1,11 +1,11 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { app, dialog } from 'electron'
-import { mkdtempSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { mkdirSync, renameSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const directory = mkdtempSync(join(tmpdir(), 'gitorian-week-history-'))
+const directory = process.env.GITORIAN_SMOKE_PROFILE
 const repositories = join(directory, 'repositories')
 app.setPath('userData', directory)
 const authored = new Date()
@@ -18,7 +18,7 @@ for (let index = 0; index < 5; index++) {
         ['init', '-b', 'main'],
         ['config', 'user.name', 'Smoke author'],
         ['config', 'user.email', 'smoke@example.com'],
-        ['commit', '--allow-empty', '-m', 'Earlier authored work']
+        ['commit', '--allow-empty', '-m', `Earlier authored work ${index}`]
     ])
         execFileSync('git', args, {
             cwd: path,
@@ -45,7 +45,9 @@ app.on('browser-window-created', (_, window) => {
             throw new Error(`Timed out: ${expression}`)
         }
         try {
-            await waitFor('!!document.querySelector(".hub-topbar")')
+            await waitFor(`!!document.querySelector('[aria-label="Dismiss setup"]')`)
+            await evaluate(`document.querySelector('[aria-label="Dismiss setup"]').click()`)
+            await waitFor(`!!document.querySelector('.hub-overview-panel')`)
             await evaluate(`(async()=>{
                 const scan=(await window.journal.invoke({type:'addRepositories'})).repositoryScan;
                 await window.journal.invoke({type:'importRepositories',scanId:scan.id,paths:scan.repositories.map(item=>item.path)});
@@ -74,55 +76,59 @@ app.on('browser-window-created', (_, window) => {
             if (await evaluate(`!!document.querySelector('[aria-label="Activity sources"]')`))
                 throw new Error('Cached history exposes healthy sources')
 
-            const original = join(repositories, 'project-0')
-            const moved = join(repositories, 'project-0-unavailable')
+            // A missing folder now offers Locate folder. Keep the folder and cause a retryable Git failure.
+            const original = join(repositories, 'project-0', '.git')
+            const moved = join(repositories, 'project-0', '.git-offline')
             renameSync(original, moved)
             await evaluate(`document.querySelector('[aria-label="Refresh activity"]').click()`)
             await waitFor(`!!document.querySelector('[aria-label="Activity sources"]')`)
             await evaluate(`document.querySelector('[aria-label="Activity sources"]').click()`)
-            await waitFor(`!!document.querySelector('.acquisition-sources')`)
-            const errorsOnly = await evaluate(`(()=>{
-                const sources=document.querySelector('.acquisition-sources');
-                return sources.children.length===1 && sources.textContent.includes('project-0') && !sources.textContent.includes('Pause') && !sources.textContent.includes('Refreshing');
+            await waitFor(
+                `!!document.querySelector('[aria-label="Activity source progress"] article[data-kind="error"]')`
+            )
+            const oneFailed = await evaluate(`(() => {
+                const rows = document.querySelectorAll('[aria-label="Activity source progress"] article[data-kind="error"]')
+                return rows.length === 1 && rows[0].textContent.includes('project-0') && rows[0].textContent.includes('Retry')
             })()`)
-            if (!errorsOnly) throw new Error('Source dialog did not restrict itself to the failed repository')
+            if (!oneFailed) throw new Error('Expected a retry action only on project-0')
             renameSync(moved, original)
             await evaluate(
-                `Array.from(document.querySelectorAll('.acquisition-sources button')).find(button=>button.textContent==='Retry').click()`
+                `Array.from(document.querySelectorAll('article[data-kind="error"] button')).find(button=>button.textContent==='Retry').click()`
             )
-            await waitFor(
-                `!document.querySelector('[role="dialog"]') && !document.querySelector('[aria-label="Activity sources"]')`
-            )
+            await waitFor(`!!document.querySelector('[role="progressbar"][aria-valuenow="5"][aria-valuemax="5"]')`)
             await waitFor(
                 `(async()=> Object.values((await window.journal.invoke({type:'state'})).state.acquisition).every(status=>status.status==='idle'))()`
+            )
+            await evaluate(`document.querySelector('[role="dialog"] [aria-label="Close dialog"]').click()`)
+            await waitFor(
+                `!document.querySelector('[role="dialog"]') && !document.querySelector('[aria-label="Activity sources"]')`
             )
             console.info(
                 JSON.stringify({
                     emptyToast,
                     historicalWeekMs,
                     localRepositories: 5,
-                    errorsOnly,
-                    retryClosesDialog: true
+                    oneFailed,
+                    retryRestoresAllSources: true
                 })
             )
-            app.exit(0)
+            finishSmoke(true)
         } catch (error) {
             console.error(error)
-            app.exit(1)
+            console.error(
+                await evaluate(`(async () => {
+                const state = (await window.journal.invoke({type:'state'})).state
+                return JSON.stringify({week:state.activityPage?.since, activities:state.activities.length,
+                    repositories:state.repositories.map(r=>[r.name,r.trackingStart,r.emails]),
+                    rows:document.querySelectorAll('.hub-activity').length, view:document.body.innerText.slice(0,750)})
+            })()`)
+            )
+            finishSmoke(false)
         }
     })
 })
-app.on('will-quit', () => {
-    const target = resolve(directory)
-    if (!target.startsWith(resolve(tmpdir()) + sep) || !target.includes('gitorian-week-history-')) return
-    try {
-        rmSync(target, { recursive: true, force: true })
-    } catch {
-        /* Chromium may retain locks until exit. */
-    }
-})
 setTimeout(() => {
     console.error('Week history smoke timed out')
-    app.exit(1)
+    finishSmoke(false)
 }, 45000).unref()
 await import(pathToFileURL(resolve('out/main/index.js')).href)

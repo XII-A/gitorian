@@ -1,3 +1,4 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { app, dialog } from 'electron'
 import assert from 'node:assert/strict'
@@ -447,7 +448,7 @@ app.on('browser-window-created', (_, window) => {
         } catch (error) {
             console.error(error)
             await shot('failure.png')
-            app.exit(1)
+            finishSmoke(false)
         }
     })
 })

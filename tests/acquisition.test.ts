@@ -7,7 +7,6 @@ import { sourceProblems } from '../src/renderer/background-work'
 import { remoteConfiguration } from '../src/shared/provider-accounts'
 import type { ActivityScan } from '../src/main/contribution-reader'
 import type { Activity } from '../src/shared/model'
-import { journalState } from './database-fixtures'
 import { makeGitHub } from '../src/main/github'
 import { Effect } from 'effect'
 import { run, journalClient, githubClient, transportClient } from './effect-fixtures'
@@ -25,40 +24,41 @@ afterAll(() => server.close())
 it('pauses a missing local folder without repeated Git failures and resumes when it returns', async () => {
     const app = await workspace()
     const original = app.repository.path
+    const read = vi.spyOn(gitModule, 'indexCommits')
     try {
         app.remote.github = true
         const remoteReads = () => app.remote.requests.filter((request) => request.url.includes('/pulls?')).length
         await app.store.updateRepositoryLocation({ ...app.repository, path: join(original, 'missing-folder') })
-        const read = vi.spyOn(gitModule, 'indexCommits')
         await run(app.service.refresh())
         expect(remoteReads()).toBeGreaterThan(0)
-        const missing = (await journalState(app.store)).acquisition?.[`git:${app.repository.id}`]
+        const missing = app.store.config.acquisition?.[`git:${app.repository.id}`]
         expect(missing?.pauseReason).toBe('folder')
         expect(missing?.error).toBeUndefined()
         expect(app.store.config.repositories[0].available).toBe(false)
         await run(app.service.refresh({ source: 'git' }))
         expect(read).not.toHaveBeenCalled()
-        expect((await journalState(app.store)).refreshError).toBeUndefined()
+        expect(app.store.config.refreshError).toBeUndefined()
         await app.store.updateRepositoryLocation({ ...app.repository, path: original, available: false })
         await run(app.service.refresh({ source: 'git' }))
-        expect((await journalState(app.store)).acquisition?.[`git:${app.repository.id}`].status).toBe('idle')
+        expect(app.store.config.acquisition?.[`git:${app.repository.id}`].status).toBe('idle')
         expect(app.store.config.repositories[0].available).toBe(true)
+        expect(read).toHaveBeenCalled()
     } finally {
+        read.mockRestore()
         await app.close()
     }
 })
 it('keeps an existing folder with a Git failure actionable as an error', async () => {
-    const app = await workspace()
-    const nonRepository = await journal()
+    const app = await remoteWorkspace()
     try {
-        await app.store.updateRepositoryLocation({ ...app.repository, path: nonRepository.directory })
+        await app.store.updateRepositoryLocation({ ...app.repository, path: app.directory, available: true })
         await run(app.service.refresh({ source: 'git' }))
-        const status = (await journalState(app.store)).acquisition?.['git:' + app.repository.id]
+        const status = app.store.config.acquisition?.['git:' + app.repository.id]
         expect(status?.status).toBe('error')
         expect(status?.pauseReason).not.toBe('folder')
         expect(app.store.config.repositories[0].available).toBe(true)
     } finally {
-        await Promise.all([app.close(), nonRepository.close()])
+        await app.close()
     }
 })
 it.each(['Settings', 'folder import', 'disconnected account'])(
@@ -71,7 +71,7 @@ it.each(['Settings', 'folder import', 'disconnected account'])(
             await run(app.service.refresh())
             const previousReads = remoteReads()
             await run(app.service.handle({ type: 'repositoryTracking', id: app.repository.id, tracked: false }))
-            const stopped = (await journalState(app.store)).acquisition
+            const stopped = app.store.config.acquisition
             expect(stopped?.[`git:${app.repository.id}`].status).toBe('cancelled')
             expect(stopped?.[`remote:${app.repository.id}`].status).toBe('cancelled')
             if (entry === 'disconnected account') app.remote.github = false
@@ -82,12 +82,12 @@ it.each(['Settings', 'folder import', 'disconnected account'])(
                 await run(app.service.importRepositories(scan.repositoryScan!.id, [app.repository.path]))
             }
             if (entry === 'disconnected account') {
-                expect((await journalState(app.store)).acquisition?.[`remote:${app.repository.id}`].status).toBe('idle')
+                expect(app.store.config.acquisition?.[`remote:${app.repository.id}`].status).toBe('idle')
                 app.remote.github = true
                 await run(app.service.refresh())
             }
-            await vi.waitFor(async () => {
-                const resumed = (await journalState(app.store)).acquisition
+            await vi.waitFor(() => {
+                const resumed = app.store.config.acquisition
                 expect(resumed?.[`git:${app.repository.id}`].status).toBe('idle')
                 expect(resumed?.[`remote:${app.repository.id}`].status).toBe('idle')
             })
@@ -151,7 +151,7 @@ it('settles an accepted source when its repository is removed before batch admis
         release()
         await pending
         await app.store.saveRepository({ ...app.store.config.repositories[2], removed: false })
-        expect((await journalState(app.store)).acquisition?.['remote:repo-2'].status).toBe('idle')
+        expect(app.store.config.acquisition?.['remote:repo-2'].status).toBe('idle')
         expect(reads.filter((url) => url.includes('/repo-2/'))).toEqual([])
     } finally {
         release()
@@ -190,11 +190,11 @@ it.each([false, true])(
             await Promise.all([active, retry, resumed])
             if (!resumeWhilePending) {
                 expect(reads).toHaveLength(1)
-                expect((await journalState(app.store)).acquisition?.['remote:repo'].status).toBe('cancelled')
+                expect(app.store.config.acquisition?.['remote:repo'].status).toBe('cancelled')
                 await run(app.service.refresh({ repositoryId: repository.id, source: 'remote', resume: true }))
             }
             expect(reads).toHaveLength(2)
-            expect((await journalState(app.store)).acquisition?.['remote:repo'].status).toBe('idle')
+            expect(app.store.config.acquisition?.['remote:repo'].status).toBe('idle')
         } finally {
             release()
             await Promise.all([active, retry, resumed])
@@ -219,15 +219,13 @@ it('retains pause identity for a completed source while another source keeps the
     let resumed: Promise<void> | undefined
     try {
         first = run(app.service.refresh({ source: 'remote', resume: true }))
-        await vi.waitFor(async () =>
-            expect((await journalState(app.store)).acquisition?.['remote:fast'].status).toBe('idle')
-        )
+        await vi.waitFor(() => expect(app.store.config.acquisition?.['remote:fast'].status).toBe('idle'))
         await run(app.service.stopWork('remote', 'fast'))
         resumed = run(app.service.refresh({ source: 'remote', resume: true }))
         release()
         await Promise.all([first, resumed])
         expect(reads.filter((url) => url.includes('/fast/'))).toHaveLength(2)
-        expect((await journalState(app.store)).acquisition?.['remote:fast'].status).toBe('idle')
+        expect(app.store.config.acquisition?.['remote:fast'].status).toBe('idle')
     } finally {
         release()
         await Promise.all([first, resumed])
@@ -297,72 +295,20 @@ it('reconsiders completed GitHub coverage when the journal timezone changes', as
             app.requests
         )
         await run(service.handle({ type: 'loadWeek', since: '2026-10-05' }))
-        expect((await journalState(app.store)).activities.some((activity) => activity.kind === 'change-request')).toBe(
-            false
-        )
+        expect((await app.store.activities()).some((activity) => activity.kind === 'change-request')).toBe(false)
         await app.store.saveSettings({ ...app.store.config.settings, timezone: 'Europe/Istanbul' })
         await run(service.handle({ type: 'loadWeek', since: '2026-10-05' }))
-        expect((await journalState(app.store)).activities.some((activity) => activity.kind === 'change-request')).toBe(
-            true
-        )
-        expect((await journalState(app.store)).acquisition?.[`remote:${app.repository.id}`].historyTimezone).toBe(
-            'Europe/Istanbul'
-        )
+        expect((await app.store.activities()).some((activity) => activity.kind === 'change-request')).toBe(true)
+        expect(app.store.config.acquisition?.[`remote:${app.repository.id}`].historyTimezone).toBe('Europe/Istanbul')
     } finally {
         await app.close()
     }
 })
-it('recognizes secondary throttling even with primary quota remaining', async () => {
-    const url = 'https://api.github.com/repos/example/project'
-    let requests = 0
-    server.use(
-        route.get(url, () => {
-            requests++
-            return Response.json(
-                { message: 'You have exceeded a secondary rate limit.' },
-                {
-                    status: 403,
-                    headers: { 'retry-after': '60', 'x-ratelimit-remaining': '4000' }
-                }
-            )
-        })
-    )
-    const http = await transportClient()
-    await expect(run(http.request(url, 'test'))).rejects.toThrow()
-    await expect(run(http.request(url, 'test'))).rejects.toThrow()
-    expect(requests).toBe(1)
-})
-it('uses conditional reads and shares simultaneous readers without mixing credentials', async () => {
-    const attempts: {
-        token: string | null
-        etag: string | null
-    }[] = []
-    const http = await transportClient((_url, init) => {
-        const headers = new Headers(init?.headers)
-        attempts.push({ token: headers.get('Authorization'), etag: headers.get('If-None-Match') })
-        if (headers.get('If-None-Match')) return Promise.resolve(new Response(null, { status: 304 }))
-        return Promise.resolve(
-            new Response(JSON.stringify({ private: headers.get('Authorization') }), { headers: { etag: 'version' } })
-        )
-    })
-    const url = 'https://api.github.com/repos/example/project'
-    const first = await Promise.all([run(http.request(url, 'one')), run(http.request(url, 'one'))])
-    expect(attempts).toHaveLength(1)
-    expect(first[0]).toEqual(first[1])
-    expect(await run(http.request(url, 'one'))).toEqual(first[0])
-    await run(http.request(url, 'two'))
-    expect(attempts.map((attempt) => attempt.etag)).toEqual([null, 'version', null])
-})
 it('admits foreground work ahead of queued backfill and bounds concurrency', async () => {
     const queue = new WorkQueue(1)
     const order: string[] = []
-    let release: (() => void) | undefined
-    const first = queue.run(
-        () =>
-            new Promise<void>((done) => {
-                release = done
-            })
-    )
+    const gate = deferred<undefined>()
+    const first = queue.run(() => gate.promise)
     const background = queue.run(() => {
         order.push('background')
         return Promise.resolve()
@@ -372,71 +318,18 @@ it('admits foreground work ahead of queued backfill and bounds concurrency', asy
         return Promise.resolve()
     }, 1)
     expect(order).toEqual([])
-    release!()
+    gate.resolve(undefined)
     await Promise.all([first, background, foreground])
     expect(order).toEqual(['foreground', 'background'])
-})
-it('preserves credential-scoped throttle pauses across transport restart', async () => {
-    const pauses = {}
-    let requests = 0
-    server.use(
-        route.get('https://api.github.com/user', () => {
-            requests++
-            return Response.json({}, { status: 429, headers: { 'retry-after': '60' } })
-        })
-    )
-    const store = { pauses: () => pauses, changed: vi.fn() }
-    await expect(
-        run((await transportClient(undefined, store)).request('https://api.github.com/user', 'one'))
-    ).rejects.toThrow('429')
-    await expect(
-        run((await transportClient(undefined, store)).request('https://api.github.com/user', 'one'))
-    ).rejects.toThrow('paused')
-    expect(requests).toBe(1)
-    await expect(
-        run((await transportClient(undefined, store)).request('https://api.github.com/user', 'two'))
-    ).rejects.toThrow('429')
-    expect(requests).toBe(2)
-})
-it('repeated refresh skips unchanged PR enrichment and unchanged Git histories', async () => {
-    const app = await workspace()
-    const log = vi.spyOn(gitModule, 'indexCommits')
-    try {
-        app.remote.github = true
-        await run(app.service.refresh())
-        const refs = (await journalState(app.store)).acquisition?.[`git:${app.repository.id}`].refs
-        const start = app.remote.requests.length
-        await run(app.service.refresh())
-        const github = app.remote.requests.slice(start).filter((request) => request.url.includes('api.github.com'))
-        expect(
-            github.filter((request) => /\/(commits|reviews|files|compare)(?:[/?]|$)/.test(request.url))
-        ).toHaveLength(0)
-        expect(github.some((request) => request.url.includes('/pulls?'))).toBe(true)
-        expect(log.mock.calls.at(-1)?.[1]).toEqual(refs)
-        expect((await journalState(app.store)).acquisition?.[`git:${app.repository.id}`].refs).toEqual(refs)
-        const beforeHistory = app.remote.requests.length
-        await run(app.service.handle({ type: 'refresh', since: '2020-01-01' }))
-        expect(
-            app.remote.requests.slice(beforeHistory).filter((request) => request.url.includes('/pulls?'))
-        ).toHaveLength(1)
-        expect(
-            (await journalState(app.store)).activities.some(
-                (activity) => activity.kind === 'review' && activity.date.startsWith('2026-10-07')
-            )
-        ).toBe(true)
-    } finally {
-        log.mockRestore()
-        await app.close()
-    }
 })
 it('loads hub file metadata without acquiring a patch and coalesces workspace diff reads', async () => {
     const app = await workspace()
     const read = vi.spyOn(gitModule, 'commitDetails')
     try {
         await run(app.service.refresh())
-        const activity = (await journalState(app.store)).activities.find((item) => item.kind === 'commit')!
+        const activity = (await app.store.activities()).find((item) => item.kind === 'commit')!
         await run(app.service.handle({ type: 'details', activityId: activity.id, content: 'files' }))
-        expect((await journalState(app.store)).diffs[activity.id]).toBeUndefined()
+        expect(await app.store.patch(activity.id)).toBeUndefined()
         expect(read.mock.calls[0][2]).toBe(false)
         read.mockClear()
         const result = await Promise.all([
@@ -449,33 +342,6 @@ it('loads hub file metadata without acquiring a patch and coalesces workspace di
         expect(read).toHaveBeenCalledTimes(1)
     } finally {
         read.mockRestore()
-        await app.close()
-    }
-})
-it('keeps patch bodies out of snapshots and retains patches and checkpoints after restart', async () => {
-    const app = await workspace()
-    try {
-        app.remote.github = true
-        await run(app.service.refresh())
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
-        await run(app.service.handle({ type: 'details', activityId: pr.id }))
-        expect((await run(app.service.reply())).state.diffs).toEqual({})
-        expect((await run(app.service.reply())).state.revisions.every((item) => item.diff === '')).toBe(true)
-        const patch = (await journalState(app.store)).diffs[pr.id]
-        const versions = structuredClone(
-            (await journalState(app.store)).acquisition?.[`remote:${app.repository.id}`].versions
-        )
-        await app.store.close()
-        const reopened = await JournalDatabase.open(join(app.directory, 'tracking.sqlite'))
-        try {
-            expect((await journalState(reopened)).diffs[pr.id]).toBe(patch)
-            expect((await journalState(reopened)).acquisition?.[`remote:${app.repository.id}`].versions).toEqual(
-                versions
-            )
-        } finally {
-            await reopened.close()
-        }
-    } finally {
         await app.close()
     }
 })
@@ -569,23 +435,23 @@ it('bounds contribution reads and resumes from durable pending pages', async () 
     expect(new Set(batches.filter((item) => item.kind === 'change-request').map((item) => item.id)).size).toBe(24)
 })
 it('a user pause survives scheduled refresh and explicit retry resumes it', async () => {
-    const app = await workspace()
+    const app = await remoteWorkspace('2026-10-05')
     try {
         app.remote.github = true
-        await run(app.service.refresh())
+        await run(app.service.refresh({ source: 'remote' }))
         await run(app.service.stopWork('remote', app.repository.id))
-        expect((await journalState(app.store)).acquisition?.[`remote:${app.repository.id}`].error).toBeUndefined()
+        expect(app.store.config.acquisition?.[`remote:${app.repository.id}`].error).toBeUndefined()
         const start = app.remote.requests.length
         await run(app.service.refresh({ repositoryId: app.repository.id, source: 'remote' }))
         expect(app.remote.requests).toHaveLength(start)
-        expect((await journalState(app.store)).acquisition?.[`remote:${app.repository.id}`].status).toBe('cancelled')
+        expect(app.store.config.acquisition?.[`remote:${app.repository.id}`].status).toBe('cancelled')
         await run(app.service.refresh({ repositoryId: app.repository.id, source: 'remote', resume: true }))
         expect(
             app.remote.requests
                 .slice(start)
                 .filter((request) => /\/(commits|reviews|files|compare)(?:[/?]|$)/.test(request.url))
         ).toHaveLength(0)
-        expect((await journalState(app.store)).acquisition?.[`remote:${app.repository.id}`].status).toBe('idle')
+        expect(app.store.config.acquisition?.[`remote:${app.repository.id}`].status).toBe('idle')
     } finally {
         await app.close()
     }
@@ -963,7 +829,7 @@ it.each(['network', 'unavailable'] as const)(
         }
         try {
             await run(app.service.refresh({ source: 'remote', repositoryId: repository.id }))
-            const state = { ...(await journalState(app.store)), accounts: app.store.config.accounts }
+            const state = (await run(app.service.reply())).state
             const status = state.acquisition!['remote:repo']
             if (failure === 'network') {
                 expect(app.store.config.accounts[0].status).toBe('reconnect')

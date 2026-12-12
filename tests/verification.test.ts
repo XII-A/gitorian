@@ -18,23 +18,25 @@ afterEach(async () => {
     await Promise.all(fixtures.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 
-async function fixture() {
+async function fixture(mode: 'build' | 'release') {
     const root = await mkdtemp(join(tmpdir(), 'gitorian-verification-'))
     fixtures.push(root)
     await mkdir(join(root, 'tools'))
     await copyFile(resolve('tools/verification.mjs'), join(root, 'tools/verification.mjs'))
-    await writeFile(join(root, 'source.txt'), 'original')
-    await writeFile(join(root, '.gitignore'), '.ai-docs/\ncommands.txt\nwaiting\nrelease\n')
-    execFileSync('git', ['init', '-q'], { cwd: root, windowsHide: true })
-    execFileSync('git', ['add', 'source.txt'], { cwd: root, windowsHide: true })
-    execFileSync(
-        'git',
-        ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture'],
-        {
-            cwd: root,
-            windowsHide: true
-        }
-    )
+    if (mode === 'release') {
+        await writeFile(join(root, 'source.txt'), 'original')
+        await writeFile(join(root, '.gitignore'), '.ai-docs/\ncommands.txt\nwaiting\nrelease\n')
+        execFileSync('git', ['init', '-q'], { cwd: root, windowsHide: true })
+        execFileSync('git', ['add', 'source.txt'], { cwd: root, windowsHide: true })
+        execFileSync(
+            'git',
+            ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture'],
+            {
+                cwd: root,
+                windowsHide: true
+            }
+        )
+    }
     // A local process adapter: real child processes, with deterministic stage failure/gating.
     const pnpm = join(root, 'pnpm.cjs')
     await writeFile(
@@ -44,10 +46,10 @@ const fs = require('node:fs');
 const args = process.argv.slice(2).join(' ');
 fs.appendFileSync('commands.txt', args + '\\n');
 if (process.env.HOLD_STAGE === args) {
-    fs.writeFileSync('waiting', String(process.pid));
-    const timer = setInterval(() => {
-        if (fs.existsSync('release')) { clearInterval(timer); process.exit(0) }
-    }, 20);
+    const gate = fs.watch('.', () => {
+        if (fs.existsSync('release')) gate.close()
+    })
+    fs.writeFileSync('waiting', String(process.pid))
 } else process.exit(process.env.FAIL_STAGE === args ? 7 : 0);
 `
     )
@@ -84,7 +86,7 @@ if (process.env.HOLD_STAGE === args) {
 }
 
 it('excludes a second build until the first child exits', async () => {
-    const f = await fixture()
+    const f = await fixture('build')
     const first = f.start('compile', { HOLD_STAGE: 'exec electron-vite build' })
     try {
         await f.waiting()
@@ -101,7 +103,7 @@ it('excludes a second build until the first child exits', async () => {
 })
 
 it('records a complete successful release sequence and stops immediately on child failure', async () => {
-    const f = await fixture()
+    const f = await fixture('release')
     const passed = await f.start('release').done
     expect(passed.code, passed.output).toBe(0)
     expect(await f.commands()).toEqual(['check', 'exec electron-vite build', '--filter @gitorian/notion-oauth build'])
@@ -123,7 +125,7 @@ it('records a complete successful release sequence and stops immediately on chil
 })
 
 it.each(['source.txt', 'new-source.ts'])('rejects source changes during verification: %s', async (file) => {
-    const f = await fixture()
+    const f = await fixture('release')
     const run = f.start('release', { HOLD_STAGE: 'check' })
     try {
         await f.waiting()
@@ -138,7 +140,7 @@ it.each(['source.txt', 'new-source.ts'])('rejects source changes during verifica
 })
 
 it('retains actionable ownership after a hard process-tree interruption', async () => {
-    const f = await fixture()
+    const f = await fixture('build')
     const run = f.start('compile', { HOLD_STAGE: 'exec electron-vite build' })
     await f.waiting()
     const childPid = Number(await readFile(join(f.root, 'waiting'), 'utf8'))

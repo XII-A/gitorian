@@ -1,29 +1,24 @@
 // Exercise shared command changes through the real development runner and Electron IPC.
 // Temporary source, builds, and user data stay isolated from the running app.
-import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { once } from 'node:events'
+import { createInterface } from 'node:readline'
 import { spawn, execFileSync } from 'node:child_process'
 import { resolve, join, sep } from 'node:path'
 
 const root = resolve('.')
 await mkdir(join(root, '.ai-docs'), { recursive: true })
 const fixture = await mkdtemp(join(root, '.ai-docs', 'dev-reload-'))
-const packageInfo = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-const currentModel = await readFile(join(root, 'src/shared/model.ts'), 'utf8')
-const oldModel = currentModel.replace(/\s*z\.object\(\{ type: z\.literal\('addRepositories'\) \}\),/, '')
 const modelPath = join(fixture, 'model.ts')
 const entry = join(fixture, 'out/main/main.js')
 let child
+let closed
 let output = ''
-const pause = (time) => new Promise((done) => setTimeout(done, time))
-const waitFor = async (text, timeout) => {
-    const start = Date.now()
-    while (!output.includes(text)) {
-        if (Date.now() - start > timeout) throw new Error(`Timed out waiting for ${text}`)
-        await pause(50)
-    }
-}
 try {
-    await writeFile(modelPath, oldModel)
+    await writeFile(
+        modelPath,
+        "import { z } from 'zod'\nexport const commandSchema = z.object({type:z.literal('state')})"
+    )
     await writeFile(join(fixture, 'index.html'), '<!doctype html><html><body>IPC reload fixture</body></html>')
     await writeFile(
         join(fixture, 'preload.ts'),
@@ -39,11 +34,11 @@ try {
         const directory=fileURLToPath(new URL('.',import.meta.url))
         app.setPath('userData',${JSON.stringify(join(fixture, 'user-data'))})
         app.whenReady().then(async()=>{
-            ipcMain.handle('journal:command',(_,input)=>commandSchema.parse(input))
+            ipcMain.handle('journal:command',(_,input)=>commandSchema.safeParse(input).success)
             const window=new BrowserWindow({show:false,webPreferences:{preload:join(directory,'../preload/index.cjs'),sandbox:true,contextIsolation:true}})
             await window.loadFile(${JSON.stringify(join(fixture, 'index.html'))})
-            const result=await window.webContents.executeJavaScript("window.journal.invoke({type:'addRepositories'}).then(()=> 'accepted').catch(error => String(error).includes('invalid_union') && String(error).includes('Invalid discriminator value') ? 'rejected-old-schema' : 'unexpected-error')")
-            console.log('[DEV-RELOAD] '+result)
+            const accepted=await window.webContents.executeJavaScript("window.journal.invoke({type:'addRepositories'})")
+            console.log('[DEV-RELOAD] '+(accepted?'accepted':'rejected-old-schema'))
         })
     `
     )
@@ -57,46 +52,62 @@ try {
         })
     `
     )
-    const env = { ...process.env }
-    delete env.ELECTRON_RUN_AS_NODE
     child = spawn(
         process.execPath,
-        [
-            join(root, 'node_modules/electron-vite/bin/electron-vite.js'),
-            ...packageInfo.scripts.dev.split(/\s+/).slice(1),
-            '--config',
-            join(fixture, 'electron.vite.config.mjs'),
-            '--entry',
-            entry
-        ],
-        { cwd: root, env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
+        ['tools/dev.mjs', '--config', join(fixture, 'electron.vite.config.mjs'), '--entry', entry],
+        {
+            cwd: root,
+            env: {
+                ...process.env,
+                GITORIAN_DEV_PROFILE: join(fixture, 'user-data'),
+                NOTION_OAUTH_PORT: '0',
+                NOTION_OAUTH_ORIGIN: 'http://localhost:0',
+                NOTION_CLIENT_ID: '',
+                NOTION_CLIENT_SECRET: '',
+                NOTION_STATE_SECRET: ''
+            },
+            windowsHide: true,
+            stdio: ['ignore', 'pipe', 'pipe']
+        }
     )
-    for (const stream of [child.stdout, child.stderr])
-        stream.on('data', (chunk) => {
-            output += String(chunk)
-        })
-    await waitFor('[DEV-RELOAD] rejected-old-schema', 15000)
-    console.info('Reproduced the invalid command discriminator through Electron IPC.')
-    await writeFile(modelPath, currentModel)
-    await waitFor('[DEV-RELOAD] accepted', 5000)
+    closed = once(child, 'close')
+    child.stderr.on('data', (chunk) => {
+        output += String(chunk)
+    })
+    const lines = createInterface({ input: child.stdout, signal: AbortSignal.timeout(30000) })
+    let changed = false
+    let accepted = false
+    for await (const line of lines) {
+        output += line + '\n'
+        if (line.includes('[DEV-RELOAD] rejected-old-schema') && !changed) {
+            changed = true
+            await writeFile(modelPath, "export { commandSchema } from '../../src/shared/model'")
+        } else if (line.includes('[DEV-RELOAD] accepted')) {
+            if (!changed) throw new Error('The old schema accepted folder import')
+            accepted = true
+            break
+        }
+    }
+    if (!accepted)
+        throw new Error(`Dev runner stopped or timed out waiting for ${changed ? 'reload' : 'initial rejection'}`)
     console.info('PASS: changing the shared schema restarts the backend and folder import is accepted.')
 } catch (error) {
     console.error(error.message)
     console.error(output.slice(-1500))
     process.exitCode = 1
 } finally {
-    if (child?.pid !== undefined) {
+    if (child?.pid !== undefined && child.exitCode === null && child.signalCode === null) {
         try {
             if (process.platform === 'win32')
                 execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
                     windowsHide: true,
                     stdio: 'ignore'
                 })
-            else process.kill(-child.pid, 'SIGTERM')
+            else child.kill('SIGTERM')
         } catch {
             // The fixture process may already have exited.
         }
-        await pause(500)
+        await closed
     }
     const target = resolve(fixture)
     if (!target.startsWith(resolve(root, '.ai-docs') + sep) || !target.includes('dev-reload-')) {

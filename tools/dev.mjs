@@ -67,7 +67,12 @@ oauth.once('message', (origin) => {
     if (stopping) return
     try {
         launch(
-            [join(dirname(require.resolve('electron-vite/package.json')), 'bin/electron-vite.js'), 'dev', '--watch'],
+            [
+                join(dirname(require.resolve('electron-vite/package.json')), 'bin/electron-vite.js'),
+                'dev',
+                '--watch',
+                ...process.argv.slice(2)
+            ],
             { GITORIAN_NOTION_OAUTH_ORIGIN: origin, GITORIAN_DEV_PROFILE: profile }
         )
     } catch (error) {

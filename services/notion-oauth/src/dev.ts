@@ -1,16 +1,24 @@
 import { createServer } from 'node:http'
-import { createOAuthHandler, oauthConfig } from './handler'
 
 const port = Number(process.env.NOTION_OAUTH_PORT ?? 8788)
 const origin = process.env.NOTION_OAUTH_ORIGIN ?? `http://localhost:${port}`
-let handler: ReturnType<typeof createOAuthHandler> | undefined
-try {
-    handler = createOAuthHandler(oauthConfig({ ...process.env, NOTION_OAUTH_ORIGIN: origin }))
-} catch {
+
+async function loadHandler() {
+    if (process.env.NOTION_CLIENT_ID && process.env.NOTION_CLIENT_SECRET && process.env.NOTION_STATE_SECRET) {
+        const { createOAuthHandler, oauthConfig } = await import('./handler')
+        try {
+            return createOAuthHandler(oauthConfig({ ...process.env, NOTION_OAUTH_ORIGIN: origin }))
+        } catch {
+            // Invalid development settings must not prevent the desktop from starting.
+        }
+    }
     console.info(
         'Notion development OAuth is unconfigured. Copy services/notion-oauth/.env.example to .env.local and configure a development Notion connection.'
     )
+    return undefined
 }
+
+let handlerReady: ReturnType<typeof loadHandler>
 const server = createServer(async (incoming, outgoing) => {
     try {
         const chunks: Buffer[] = []
@@ -29,6 +37,7 @@ const server = createServer(async (incoming, outgoing) => {
             headers: incoming.headers as Record<string, string>,
             ...(chunks.length ? { body: Buffer.concat(chunks) } : {})
         })
+        const handler = await handlerReady
         const response = handler
             ? await handler(request)
             : Response.json(
@@ -44,6 +53,8 @@ const server = createServer(async (incoming, outgoing) => {
 server.listen(port, '127.0.0.1', () => {
     console.info(`Notion OAuth listening at ${origin} (PID ${process.pid})`)
     process.send?.(origin)
+    // Start the import only after signaling the launcher. The first request waits for it.
+    handlerReady = loadHandler()
 })
 server.on('error', (error) => {
     console.error(error.message)

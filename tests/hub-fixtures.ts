@@ -37,7 +37,6 @@ export function hubActivity(index = 0, overrides: Partial<Activity> = {}): Activ
     }
 }
 
-/** Test-only stored records, shared by domain checks and the compiled Electron journey. */
 export function largeHubFixture() {
     const state = initialState()
     state.settings.refreshMinutes = 0
@@ -47,19 +46,5 @@ export function largeHubFixture() {
     state.activities = Array.from({ length: 1024 }, (_, index) =>
         hubActivity(index, { repositoryId: state.repositories[index % 256].id, date })
     )
-    return state
-}
-
-/** A busy week whose individual days remain below the automatic per-day threshold. */
-export function spreadHubFixture() {
-    const state = largeHubFixture()
-    const monday = new Date()
-    monday.setUTCHours(12, 0, 0, 0)
-    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
-    state.activities = Array.from({ length: 600 }, (_, index) => {
-        const date = new Date(monday)
-        date.setUTCDate(date.getUTCDate() + Math.floor(index / 150))
-        return hubActivity(index, { repositoryId: `repo-${index % 150}`, date: date.toISOString() })
-    })
     return state
 }

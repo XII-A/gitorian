@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { mkdirSync, mkdtempSync, existsSync, writeFileSync, rmSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { mkdirSync, mkdtempSync, existsSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -33,13 +34,13 @@ const env = {
     ...process.env,
     NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(slowStartup).href}`].filter(Boolean).join(' '),
     NOTION_OAUTH_PORT: String(port),
+    NOTION_OAUTH_ORIGIN: origin,
     NOTION_CLIENT_ID: 'fixture-development-app',
     NOTION_CLIENT_SECRET: 'fixture-development-secret',
     NOTION_STATE_SECRET: 'fixture-development-state-secret-at-least-32-characters',
     GITORIAN_DEV_PROFILE: join(scratch, 'profile')
 }
 delete env.ELECTRON_RUN_AS_NODE
-delete env.NOTION_OAUTH_ORIGIN
 const child = spawn(process.execPath, ['tools/dev.mjs'], {
     env,
     windowsHide: true,
@@ -57,13 +58,16 @@ child.stderr.on('data', (chunk) => {
 const exited = new Promise((done) => child.once('exit', (code, signal) => done({ code, signal })))
 try {
     const started = Date.now()
-    while (!existsSync(join(scratch, 'profile', 'journal.sqlite'))) {
-        if (Date.now() - started > 60000 || child.exitCode !== null)
-            throw new Error('The isolated development desktop did not start with slow OAuth startup.')
-        await delay(100)
+    while (!logs.includes('Notion OAuth listening')) {
+        if (Date.now() - started > 35000 || child.exitCode !== null)
+            throw new Error('The local OAuth service did not listen.')
+        await delay(50)
     }
-    const health = await fetch(`${origin}/health`)
+    report.listeningMs = Date.now() - started
+    // A request received while Electron builds must wait for the configured handler.
+    const health = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(15000) })
     if (!health.ok || !(await health.json()).ready) throw new Error('Local OAuth health failed')
+    report.healthMs = Date.now() - started
     const authorization = await fetch(
         `${origin}/authorize?port=12345&nonce=${'n'.repeat(32)}&challenge=${'c'.repeat(43)}`,
         { redirect: 'manual' }
@@ -75,6 +79,11 @@ try {
         notion.searchParams.get('redirect_uri') !== `${origin}/callback`
     )
         throw new Error('Local OAuth used the wrong registration redirect')
+    while (!existsSync(join(scratch, 'profile', 'journal.sqlite'))) {
+        if (Date.now() - started > 60000 || child.exitCode !== null)
+            throw new Error('The isolated development desktop did not start with slow OAuth startup.')
+        await delay(100)
+    }
     report.readyMs = Date.now() - started
     report.health = true
     report.authorizationRedirect = { origin: notion.origin, redirectUri: notion.searchParams.get('redirect_uri') }
@@ -116,7 +125,7 @@ try {
         report.cleanupError = 'Refusing cleanup outside owned development fixture'
     } else {
         try {
-            rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+            await rm(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         } catch (error) {
             report.cleanupError = String(error)
         }

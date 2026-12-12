@@ -1,3 +1,4 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { Effect, Layer, ManagedRuntime } from 'effect'
 import { onboardingJourney } from './onboarding-journey.mjs'
@@ -31,30 +32,6 @@ app.setPath('userData', join(directory, 'profile'))
 seedWindowedProfile(app.getPath('userData'))
 nativeTheme.themeSource = 'dark'
 mkdirSync(output, { recursive: true })
-for (const file of [
-    'src/main/notion-setup.ts',
-    'tests/notion-setup.test.ts',
-    'src/main/connection-profiles.ts',
-    'src/renderer/useConnectionProfile.ts',
-    'src/renderer/NotionPagePicker.tsx',
-    'src/renderer/NotionDiscoveryStatus.tsx',
-    'src/renderer/notion-page-tree.ts',
-    'tests/notion-page-tree.test.ts',
-    'src/main/notion-discovery.ts',
-    'src/main/notion-discovery-cache.ts',
-    'tests/notion-discovery.test.ts',
-    'tests/notion-discovery-cache.test.ts',
-    'src/renderer/components/arc/animated-counter/animated-counter.tsx',
-    'src/renderer/components/arc/animated-counter/animated-counter.module.css',
-    'tests/connection-profiles.test.ts'
-])
-    writeFileSync(join(output, file.split('/').at(-1)), readFileSync(resolve(file)))
-writeFileSync(join(output, 'github-mark.svg'), readFileSync(resolve('src/renderer/assets/github-mark.svg')))
-writeFileSync(join(output, 'ConnectionIdentity.tsx'), readFileSync(resolve('src/renderer/ConnectionIdentity.tsx')))
-writeFileSync(
-    join(output, 'useDisconnectTransition.ts'),
-    readFileSync(resolve('src/renderer/useDisconnectTransition.ts'))
-)
 const record = (event) =>
     appendFileSync(join(output, 'actions.jsonl'), JSON.stringify({ time: new Date().toISOString(), ...event }) + '\n')
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -775,7 +752,7 @@ app.on('browser-window-created', (_, window) => {
                 failPageSelection = false
                 await onboardingJourney({ window, directory, output, js, wait, assert, click, approveNotion, record })
                 writeFileSync(join(output, 'http-requests.json'), JSON.stringify(requests, null, 2))
-                app.exit(0)
+                finishSmoke(true)
                 return
             }
             await openConnections()
@@ -1531,7 +1508,7 @@ app.on('browser-window-created', (_, window) => {
                     protectedStorage: initial.connections.protectedStorage
                 })
             )
-            app.exit(0)
+            finishSmoke(true)
         } catch (error) {
             console.error(error)
             writeFileSync(join(output, 'journey.json'), JSON.stringify({ passed: false, error: String(error) }))
@@ -1540,7 +1517,7 @@ app.on('browser-window-created', (_, window) => {
             } catch (captureFailure) {
                 record({ captureFailure: String(captureFailure) })
             }
-            app.exit(1)
+            finishSmoke(false)
         }
     })
 })

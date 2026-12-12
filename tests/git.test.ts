@@ -1,4 +1,4 @@
-import { journalState } from './database-fixtures'
+import { backupState } from './database-fixtures'
 import { run } from './effect-fixtures'
 import { expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -7,16 +7,24 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { execFile, execFileSync } from 'node:child_process'
 import { commitDetails, inspectRepository, githubRemote, indexCommits } from '../src/main/git'
-import { workspace } from './fixtures'
+import { gitCheckout, workspace } from './fixtures'
 import { inbox, weekOf, type Repository } from '../src/shared/model'
 import parser from 'gitdiff-parser'
 import { hasCachedDetails } from '../src/renderer/activity-cache'
 it('chooses a GitHub fetch source using upstream, origin, then another named remote', async () => {
-    const app = await workspace()
+    const app = await gitCheckout()
     try {
         await app.git('remote', 'add', 'origin', 'https://example.com/local/project.git')
         await app.git('remote', 'add', 'work', 'ssh://git@github.com/team/project.git')
-        expect((await inspectRepository(app.directory)).selectedRemote).toBe('ssh://git@github.com/team/project.git')
+        const inspected = await inspectRepository(app.directory)
+        expect(inspected).toMatchObject({
+            selectedRemote: 'ssh://git@github.com/team/project.git',
+            email: 'first@example.com',
+            base: 'development',
+            branches: ['development', 'main']
+        })
+        expect(githubRemote(inspected.selectedRemote)).toBe('team/project')
+        expect(githubRemote('ssh://git@example.com/team/project.git')).toBeUndefined()
         await app.git('remote', 'set-url', 'origin', 'git@github.com:author/project.git')
         expect((await inspectRepository(app.directory)).selectedRemote).toBe('git@github.com:author/project.git')
         await app.git('remote', 'add', 'upstream', 'https://github.com/team/project.git')
@@ -27,10 +35,6 @@ it('chooses a GitHub fetch source using upstream, origin, then another named rem
     } finally {
         await app.close()
     }
-})
-it('recognizes the GitHub SSH URL form used by automatic repository sources', () => {
-    expect(githubRemote('ssh://git@github.com/team/project.git')).toBe('team/project')
-    expect(githubRemote('ssh://git@example.com/team/project.git')).toBeUndefined()
 })
 it('loads first-parent merge changes and replaces cached combined patches', async () => {
     const app = await workspace()
@@ -52,12 +56,12 @@ it('loads first-parent merge changes and replaces cached combined patches', asyn
         const combined = await app.git('show', '--format=', sha)
         expect(combined).toMatch(/^diff --cc /)
         await run(app.service.handle({ type: 'refresh', source: 'git' }))
-        const activity = (await journalState(app.store)).activities.find((item) => item.sha === sha)!
-        ;(await journalState(app.store)).diffs[activity.id] = combined
-        expect(hasCachedDetails(await journalState(app.store), activity)).toBe(false)
+        const activity = (await app.store.activities()).find((item) => item.sha === sha)!
+        await app.store.recordActivityDetails(activity, combined)
+        expect(hasCachedDetails(await backupState(app.store), activity)).toBe(false)
         const cacheMiss = await run(app.service.handle({ type: 'details', activityId: activity.id, cachedOnly: true }))
         expect(cacheMiss.diff).toBeUndefined()
-        expect(await app.store.patch(activity.id)).toBeUndefined()
+        expect(await app.store.patch(activity.id)).toBe(combined)
         const reply = await run(app.service.handle({ type: 'details', activityId: activity.id }))
         expect(reply.diff).toMatch(/^diff --git /)
         expect(
@@ -74,7 +78,7 @@ it('loads first-parent merge changes and replaces cached combined patches', asyn
         )
         expect(reply.diff).toContain('-development')
         expect(reply.diff).toContain('+resolved')
-        expect(hasCachedDetails(await journalState(app.store), activity)).toBe(true)
+        expect(hasCachedDetails(await backupState(app.store), activity)).toBe(true)
         const cached = await run(app.service.handle({ type: 'details', activityId: activity.id, cachedOnly: true }))
         expect(cached.diff).toBe(reply.diff)
         expect((await commitDetails(app.repository, sha, false)).files).toEqual(
@@ -167,7 +171,7 @@ it('refreshes rewritten commits by author date without changing the checkout or 
                 since: '2025-01-06'
             })
         )
-        const activity = (await journalState(app.store)).activities.find((item) => item.sha === sha)!
+        const activity = (await app.store.activities()).find((item) => item.sha === sha)!
         expect(new Date(activity.date).toISOString()).toBe('2025-01-06T12:00:00.000Z')
         expect(activity.branches).toEqual(['feature'])
         await run(app.service.handle({ type: 'details', activityId: activity.id }))
@@ -184,24 +188,24 @@ it('retains captured metadata, diffs and journal associations after a branch is 
         await app.git('checkout', '-b', 'temporary')
         await app.git('commit', '--allow-empty', '-m', 'Temporary work')
         await run(app.service.handle({ type: 'refresh' }))
-        const activity = (await journalState(app.store)).activities.find((item) => item.title === 'Temporary work')!
+        const activity = (await app.store.activities()).find((item) => item.title === 'Temporary work')!
         await run(app.service.handle({ type: 'details', activityId: activity.id }))
-        await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
+        const draft = await app.store.createDraft('2026-10-05')
         await run(
             app.service.handle({
                 type: 'select',
-                draftId: (await journalState(app.store)).drafts[0].id,
+                draftId: draft.id,
                 activityId: activity.id,
                 included: true
             })
         )
-        await run(app.service.handle({ type: 'publish', draftId: (await journalState(app.store)).drafts[0].id }))
+        await run(app.service.handle({ type: 'publish', draftId: draft.id }))
         await app.git('checkout', 'development')
         await app.git('branch', '-D', 'temporary')
         await run(app.service.handle({ type: 'refresh' }))
         expect((await app.store.activity(activity.id))!.deletedBranches).toContain('temporary')
-        expect((await journalState(app.store)).coverage[0].activityId).toBe(activity.id)
-        expect((await journalState(app.store)).diffs).toHaveProperty(activity.id)
+        expect((await backupState(app.store)).coverage[0].activityId).toBe(activity.id)
+        expect(await app.store.patch(activity.id)).toBeDefined()
     } finally {
         await app.close()
     }

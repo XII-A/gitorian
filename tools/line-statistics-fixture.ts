@@ -1,4 +1,6 @@
 import { seedJournal } from './seed-journal.mjs'
+import type { ProviderAccount } from '../src/shared/provider-accounts'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join, dirname, resolve } from 'node:path'
@@ -43,7 +45,21 @@ const now = new Date().toISOString()
 const state = initialState()
 state.settings.refreshMinutes = 0
 state.settings.timezone = 'Europe/Istanbul'
+const account: ProviderAccount = {
+    id: randomUUID(),
+    provider: 'github',
+    host: 'github.com',
+    userId: '42',
+    username: 'fixture-author',
+    emails: ['fixture@example.com'],
+    generation: 1,
+    status: 'connected',
+    credentialKey: `provider-${randomUUID()}`
+}
 const repository: Repository = {
+    accountId: account.id,
+    accountGeneration: account.generation,
+    providerProjectId: '73',
     id: 'line-fixture',
     name: 'retry-scheduler',
     path: repositoryPath,
@@ -87,33 +103,34 @@ const commit: Activity = {
     explicit: false,
     deletedBranches: []
 }
-const pr: Activity = {
-    ...commit,
-    id: `${repository.id}:pr:42`,
-    kind: 'change-request',
-    sha: undefined,
-    changeRequestId: `${repository.id}:pr:42`,
-    title: '#42 Keep queued uploads safe across reconnects',
-    author: 'fixture-author',
-    url: 'https://github.com/gitorian-fixture/retry-scheduler/pull/42',
-    files: [],
-    filesLoaded: false,
-    description:
-        '## Reliable offline recovery\n\nPreserve pending uploads and retry them safely when connectivity returns. Includes regression coverage and reconnect evaluations.',
-    changeRequest: { status: 'open', openedAt: now, commitDates: [now] },
-    base: 'main',
-    head: sha
+const pull = {
+    number: 42,
+    title: 'Keep queued uploads safe across reconnects',
+    user: { login: account.username },
+    html_url: 'https://github.com/gitorian-fixture/retry-scheduler/pull/42',
+    created_at: now,
+    updated_at: now,
+    state: 'open',
+    merged_at: null,
+    merge_commit_sha: null,
+    body: '## Reliable offline recovery\n\nPreserve pending uploads and retry them safely when connectivity returns. Includes regression coverage and reconnect evaluations.',
+    base: { ref: 'main', sha: git('rev-parse', `${sha}^`) },
+    head: { ref: 'retry', sha }
 }
+state.accounts = [account]
 state.repositories = [repository]
-state.activities = [commit, pr]
+state.activities = [commit]
 const profile = join(scratch, 'profile')
 mkdirSync(profile, { recursive: true })
 await seedJournal(profile, state)
 const fixture = {
+    accountId: account.id,
+    credentialKey: account.credentialKey,
     repositoryPath: resolve(repositoryPath),
     sha,
     commitId: commit.id,
-    changeRequestId: pr.id,
+    pull,
+    diff: git('diff', pull.base.sha, pull.head.sha),
     expected: { additions: 647, deletions: 45 },
     githubFiles: files
         .filter((file) => file.lineStats !== null)

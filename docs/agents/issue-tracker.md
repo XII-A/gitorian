@@ -1,18 +1,15 @@
-# Issue tracker
+# Issues and triage
 
-Specs and tickets live in GitHub Issues for `XII-A/gitorian`. Use `--repo XII-A/gitorian` with the commands below.
+Use GitHub Issues in `XII-A/gitorian` for specs, tickets and requests. Keep request triage in Issues. Read the body, comments, labels and blockers before claiming work. Link child tickets as sub-issues and use blocked-by relationships for dependencies. Comment with the resolution before closing.
 
-- Publish a spec or ticket with `gh issue create --title <title> --body-file <file>`.
-- Read a ticket with `gh issue view <number> --json number,title,body,labels,comments`.
-- List tickets with `gh issue list` and the relevant `--state` and `--label` filters.
-- Add a child with `gh issue create --parent <parent>` or `gh issue edit <parent> --add-sub-issue <child>`.
-- Record dependencies with `gh issue create --blocked-by <blockers>` or `gh issue edit <child> --add-blocked-by <blocker>`. A ticket is ready once every blocker is closed.
-- Comment with `gh issue comment <number> --body-file <file>`. Apply or remove labels with `gh issue edit <number> --add-label <label>` or `--remove-label <label>`. Comment with the resolution before closing an issue.
+For a wayfinding map, label the parent `wayfinder:map` and its children `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling` or `wayfinder:task`. In map order, take the first open, unassigned child whose blockers are all closed. Assign yourself, record the result, close it and link the decision from the map.
 
-## Pull requests as a triage surface
+## Triage labels
 
-**PRs as a request surface: no.**
+Use the role name as the GitHub label.
 
-## Wayfinding operations
-
-Keep the map in an issue labeled `wayfinder:map` and link its child tickets as sub-issues. Label children `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling`, or `wayfinder:task`. Pick the first open, unassigned child in map order with zero open blockers. Assign it to yourself when claiming it. Comment with the result, close it, and link the decision from the map.
+- `needs-triage` awaits maintainer evaluation.
+- `needs-info` awaits the reporter.
+- `ready-for-agent` can be implemented by an agent.
+- `ready-for-human` needs human implementation.
+- `wontfix` records a decision to decline.

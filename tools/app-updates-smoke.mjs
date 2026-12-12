@@ -1,3 +1,4 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { app, ipcMain } from 'electron'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -585,13 +586,14 @@ app.on('browser-window-created', (_, window) => {
             )
             server.closeAllConnections()
             server.close()
-            app.exit(1)
+            app.quit = quit
+            finishSmoke(false)
         }
     })
 })
 app.on('will-quit', () => {
     server.closeAllConnections()
     server.close()
-    if (!passed) process.exitCode = 1
+    if (!passed) app.exit(1)
 })
 await import(pathToFileURL(resolve('out/main/index.js')).href)

@@ -1,3 +1,4 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { app, BrowserWindow } from 'electron'
 import { tsImport } from 'tsx/esm/api'
 import { seedJournal } from './seed-journal.mjs'
@@ -820,7 +821,7 @@ app.once('browser-window-created', (_, win) => {
             app.quit()
         } catch (error) {
             console.error(error)
-            app.exit(1)
+            finishSmoke(false)
         }
     })
 })

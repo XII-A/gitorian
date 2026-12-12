@@ -1,3 +1,4 @@
+import { deferred } from './deferred'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -35,13 +36,6 @@ function fixture() {
             time += 300001
         }
     }
-}
-function deferred<T>() {
-    let resolve!: (value: T) => void
-    const promise = new Promise<T>((done) => {
-        resolve = done
-    })
-    return { promise, resolve }
 }
 
 it('persists complete metadata across restart and reuses fresh results without storing credentials', async () => {

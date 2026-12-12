@@ -1,64 +1,202 @@
+import { enforceDeadline, requireDesktopBuild, smokeEnvironment } from './smoke-environment.mjs'
 import { activityEvidence } from './database-evidence.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import {
     appendFileSync,
+    copyFileSync,
+    lstatSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
-    rmSync,
     writeFileSync
 } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const require = createRequire(import.meta.url)
-const electron = require('electron')
 const mode = process.argv[2]
-const runner =
-    mode === 'activity-filters'
-        ? 'activity-filter'
-        : ['notion', 'onboarding', 'onboarding-disclosure'].includes(mode)
-          ? 'connections'
-          : mode === 'inspector-tabs'
-            ? 'desktop'
-            : mode
-const disclosureMode = mode === 'onboarding-disclosure'
-const onboardingMode = mode === 'onboarding' || disclosureMode
-const connectionMode = mode === 'notion'
-if (
-    ![
-        'doctor',
-        'citations',
-        'notion',
-        'onboarding',
-        'onboarding-disclosure',
-        'pr-week',
-        'inspector-tabs',
-        'line-statistics',
-        'window-chrome',
-        'publishing',
-        'activity-counts',
-        'hub-dialog',
-        'app-updates',
-        'activity-filters',
-        'activity-days'
-    ].includes(mode) ||
-    process.argv.length !== 3
-) {
-    console.error(
-        'Usage: pnpm verify doctor | citations | notion | onboarding | onboarding-disclosure | inspector-tabs | pr-week | line-statistics | window-chrome | activity-counts | publishing | hub-dialog | app-updates | activity-filters | activity-days (run pnpm build first)'
-    )
+const inline = process.env.GITORIAN_VERIFY_ONBOARDING_INLINE === '1'
+const journeys = {
+    'activity-counts': { evidence: ['actions.jsonl', 'activity-counts.png', 'summary-counter-motion.json'] },
+    'activity-days': {
+        evidence: [
+            'actions.jsonl',
+            'activity-days.png',
+            'persisted-activities.json',
+            'hub-previews.png',
+            'workspace-previews.png',
+            'hub-collapse-motion.json',
+            'workspace-collapse-motion.json',
+            'hub-collapsed.png',
+            'workspace-collapsed.png'
+        ]
+    },
+    'activity-filters': {
+        runner: 'activity-filter',
+        evidence: ['actions.jsonl', 'grouped-filters.png', 'hub-reduced-preferences.json', 'hub-overflow-geometry.json']
+    },
+    'app-updates': {
+        evidence: [
+            'actions.jsonl',
+            '05-update-ready-toast.png',
+            '05-narrow-update-ready-toast.png',
+            '06-update-popover.png',
+            '06-hub-update-popover.png',
+            'writing-performance.json',
+            'installer-handoff.json',
+            'persisted-drafts.json'
+        ]
+    },
+    citations: {
+        evidence: [
+            'palette-open.png',
+            'picker.png',
+            'palette-empty.png',
+            'palette-motion.gif',
+            'cited.png',
+            'destination.png'
+        ]
+    },
+    'hub-dialog': {
+        evidence: [
+            'actions.jsonl',
+            'hub-before-windowed.png',
+            'hub-dialog-windowed.png',
+            'hub-dialog-maximized.png',
+            'hub-dialog-restored.png',
+            'source-hover-light.png',
+            'source-hover-dark.png',
+            'source-hover-narrow.png'
+        ]
+    },
+    'inspector-tabs': {
+        runner: 'desktop',
+        evidence: [
+            'doctor.json',
+            'actions.json',
+            'docked-dark-details.png',
+            'reference-dark-details.png',
+            'reference-light-related.png'
+        ]
+    },
+    'line-statistics': {
+        evidence: [
+            'doctor.json',
+            'actions.jsonl',
+            'hub-commit-breakdown.png',
+            'hub-pr-breakdown.png',
+            'workspace-details.png',
+            'selected-file-diff.png',
+            'persisted-activities.json'
+        ]
+    },
+    notion: {
+        runner: 'connections',
+        evidence: [
+            'doctor.json',
+            'actions.jsonl',
+            'http-requests.json',
+            'persisted-settings.json',
+            'notion-01-ready.png',
+            'notion-immediate-search.png',
+            'notion-search-loading.png',
+            'notion-loading-layouts.json',
+            'notion-loading-contrast.json',
+            'notion-branch-skeleton-end.png',
+            'notion-remote-title-result.png',
+            'notion-page-link-result.png',
+            'notion-07-connected.png',
+            'notion-09-disconnected.png',
+            'notion-provisioned.json',
+            'captures.json'
+        ]
+    },
+    onboarding: {
+        runner: 'connections',
+        evidence: [
+            'doctor.json',
+            'actions.jsonl',
+            '01-first-launch.png',
+            '01c-collapsed.png',
+            '01e-dismiss-tooltip.png',
+            'header-actions.json',
+            'header-geometry.json',
+            inline ? 'completion-motion.json' : 'dismiss-motion.json',
+            inline ? '05-inline-setup.png' : '05-resume-popover.png',
+            '09-complete-stats.png',
+            'preferences.json',
+            'persisted-repositories.json'
+        ]
+    },
+    'onboarding-disclosure': {
+        runner: 'connections',
+        evidence: ['doctor.json', 'actions.jsonl', 'disclosure-motion.json', 'disclosure.png']
+    },
+    'pr-week': {
+        evidence: [
+            'hub-boundary.png',
+            'workspace-boundary.png',
+            'hub-lifecycle-hover.png',
+            'workspace-lifecycle-hover.png',
+            'hub-all-in-week.png',
+            'hub-starts-in-week-later.png',
+            'workspace-starts-in-week-later.png',
+            'hub-native-commit.png',
+            'workspace-native-commit.png',
+            'workspace-related.png',
+            'reference-no-week.png'
+        ]
+    },
+    publishing: {
+        evidence: [
+            'actions.jsonl',
+            'published-to-notion.png',
+            'updated-in-notion.png',
+            'publish-failed.png',
+            'persisted-entries.json',
+            'http-requests.json'
+        ]
+    },
+    'window-chrome': {
+        evidence: [
+            'actions.jsonl',
+            '01-frame-hidden.png',
+            '02-controls-revealed.png',
+            '03-reduced-motion.png',
+            '04-reference-frame-dark.png',
+            '04-reference-frame-light.png'
+        ]
+    }
+}
+const help = `Run pnpm build once, then pnpm verify <journey>. Each journey checks the build first.
+Available journeys
+  ${Object.keys(journeys).join('\n  ')}
+Use pnpm verify doctor to inspect the build alone.
+See .agents/skills/verify-gitorian/features/README.md for the entry points.`
+if (mode === '--help' || mode === '-h') {
+    console.info(help)
+    process.exit(0)
+}
+if (process.argv.length !== 3 || (mode !== 'doctor' && !Object.hasOwn(journeys, mode))) {
+    console.error(help)
     process.exit(1)
 }
 
+const electron = createRequire(import.meta.url)('electron')
+const runner = journeys[mode]?.runner ?? mode
+const disclosureMode = mode === 'onboarding-disclosure'
+const onboardingMode = mode === 'onboarding' || disclosureMode
+const connectionMode = mode === 'notion'
+
 function doctor() {
+    requireDesktopBuild(root)
     const files = [
         ...readdirSync(join(root, 'out/main'))
             .filter((file) => /\.(js|ps1)$/.test(file))
@@ -106,16 +244,13 @@ if (mode === 'doctor') {
         passed: false
     }
     const env = {
-        ...process.env,
+        ...smokeEnvironment(),
         GITORIAN_VERIFY_ONBOARDING: onboardingMode ? '1' : '0',
         GITORIAN_VERIFY_ONBOARDING_DISCLOSURE: disclosureMode ? '1' : '0',
         GITORIAN_VERIFY_STATE: scratch,
         GITORIAN_VERIFY_OUTPUT: output,
         GITORIAN_VERIFY_SERVICE: mode === 'notion' ? 'notion' : ''
     }
-    // The Codex host exports this flag for itself; Electron must launch as a desktop app.
-    delete env.ELECTRON_RUN_AS_NODE
-    delete env.ELECTRON_RENDERER_URL
     if (mode === 'inspector-tabs') env.INSPECTOR_TABS_ONLY = '1'
     writeFileSync(join(output, 'run.json'), JSON.stringify(report, null, 2))
     console.info(`Evidence: ${output}`)
@@ -128,60 +263,41 @@ if (mode === 'doctor') {
                 windowsHide: true
             })
         if (mode === 'inspector-tabs') writeFileSync(join(output, 'doctor.json'), JSON.stringify(build, null, 2))
-        writeFileSync(
-            join(output, 'source.patch'),
-            execFileSync(
-                'git',
-                [
-                    'diff',
-                    '--binary',
-                    'HEAD',
-                    '--',
-                    'src',
-                    'services',
-                    'tools',
-                    'tests',
-                    'package.json',
-                    'pnpm-lock.yaml',
-                    'pnpm-workspace.yaml',
-                    'electron.vite.config.ts',
-                    'tsconfig.json',
-                    'netlify.toml'
-                ],
-                {
-                    cwd: root,
-                    windowsHide: true
-                }
-            )
-        )
-        if (onboardingMode)
-            writeFileSync(
-                join(output, 'onboarding-journey.mjs'),
-                readFileSync(join(root, 'tools/onboarding-journey.mjs'))
-            )
-        if (onboardingMode)
-            writeFileSync(
-                join(output, 'onboarding-disclosure-journey.mjs'),
-                readFileSync(join(root, 'tools/onboarding-disclosure-journey.mjs'))
-            )
-        for (const file of [
-            'src/renderer/ActivityDays.tsx',
-            'src/renderer/ActivityFilterStrip.tsx',
-            'src/renderer/activity-filter-strip.css',
-            'src/renderer/GettingStarted.tsx',
-            'src/renderer/OnboardingActivityPreview.tsx',
-            'src/renderer/OnboardingSetupLayout.tsx',
-            'src/renderer/use-onboarding.ts',
-            'src/renderer/NotionPageLoading.tsx',
-            'src/renderer/components/arc/onboarding-checklist/onboarding-checklist.tsx',
-            'src/renderer/components/arc/onboarding-checklist/onboarding-checklist.module.css'
-        ]) {
+        // HEAD and the patch cover tracked files. Include new source files without copying unrelated UI or profiles.
+        const sources = [
+            'src',
+            'services',
+            'tools',
+            'tests',
+            'resources/migrations',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml',
+            'electron.vite.config.ts',
+            'vitest.config.ts',
+            'tsconfig.json',
+            'netlify.toml'
+        ]
+        const git = (...args) =>
+            execFileSync('git', [...args, '--', ...sources], {
+                cwd: root,
+                windowsHide: true,
+                maxBuffer: 32 * 1024 * 1024
+            })
+        writeFileSync(join(output, 'source.patch'), git('diff', '--binary', 'HEAD'))
+        for (const file of git('ls-files', '--others', '--exclude-standard', '-z').toString().split('\0')) {
+            if (!/\.(?:[cm]?[jt]sx?|css|html|ps1|sql|svg)$/.test(file) || !lstatSync(join(root, file)).isFile())
+                continue
             const target = join(output, 'source-files', file)
             mkdirSync(dirname(target), { recursive: true })
-            writeFileSync(target, readFileSync(join(root, file)))
+            copyFileSync(join(root, file), target)
         }
-        writeFileSync(join(output, 'verify-runner.mjs'), readFileSync(fileURLToPath(import.meta.url)))
-        writeFileSync(join(output, `${mode}-smoke.mjs`), readFileSync(join(root, `tools/${runner}-smoke.mjs`)))
+        if (onboardingMode) {
+            const file = `${mode}-journey.mjs`
+            copyFileSync(join(root, 'tools', file), join(output, file))
+        }
+        copyFileSync(fileURLToPath(import.meta.url), join(output, 'verify-runner.mjs'))
+        copyFileSync(join(root, `tools/${runner}-smoke.mjs`), join(output, `${mode}-smoke.mjs`))
         for (const log of ['stdout.log', 'stderr.log']) writeFileSync(join(output, log), '')
         const result = await new Promise((done, reject) => {
             const child = spawn(electron, [`tools/${runner}-smoke.mjs`], {
@@ -194,31 +310,17 @@ if (mode === 'doctor') {
             writeFileSync(join(output, 'run.json'), JSON.stringify(report, null, 2))
             child.stdout.on('data', (data) => appendFileSync(join(output, 'stdout.log'), data))
             child.stderr.on('data', (data) => appendFileSync(join(output, 'stderr.log'), data))
-            const timeout = mode === 'pr-week' ? 120_000 : 90_000
-            const timer = setTimeout(() => {
-                report.timedOut = true
-                try {
-                    if (process.platform === 'win32')
-                        execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true })
-                    else child.kill('SIGKILL')
-                } catch (error) {
-                    report.terminationError = String(error)
-                    child.kill('SIGKILL')
-                }
-            }, timeout)
-            child.once('error', (error) => {
-                clearTimeout(timer)
-                reject(new Error(String(error)))
-            })
-            child.once('close', (code, signal) => {
-                clearTimeout(timer)
-                done({ code, signal })
-            })
+            enforceDeadline(child, mode === 'pr-week' ? 120_000 : 90_000, report)
+            child.once('error', reject)
+            child.once('close', (code, signal) => done({ code, signal }))
         })
         report.exit = result
-        if (result.code !== 0 || report.timedOut) throw new Error(`Electron journey failed: ${JSON.stringify(result)}`)
-        const journey = JSON.parse(readFileSync(join(output, 'journey.json'), 'utf8'))
-        if (!journey.passed) throw new Error('The journey did not report success')
+        const summary = join(output, 'journey.json')
+        const journey = existsSync(summary) ? JSON.parse(readFileSync(summary, 'utf8')) : undefined
+        if (result.code !== 0 || report.timedOut || !journey?.passed) {
+            const reason = journey?.error ?? (report.timedOut ? 'Timed out' : `See stderr.log in ${output}`)
+            throw new Error(`Electron journey failed (${result.signal ?? result.code}). ${reason}`)
+        }
         if (mode === 'activity-days') {
             const db = new DatabaseSync(join(scratch, 'profile', 'journal.sqlite'), { readOnly: true })
             try {
@@ -235,9 +337,14 @@ if (mode === 'doctor') {
                 const activities = activityEvidence(db)
                 writeFileSync(join(output, 'persisted-activities.json'), JSON.stringify(activities, null, 2))
                 const fixture = JSON.parse(readFileSync(join(output, 'fixture.json'), 'utf8'))
-                const inspected = activities.filter((activity) =>
-                    [fixture.commitId, fixture.changeRequestId].includes(activity.id)
-                )
+                const inspected = [
+                    activities.find((activity) => activity.id === fixture.commitId),
+                    activities.find(
+                        (activity) => activity.kind === 'change-request' && activity.url === fixture.pull.html_url
+                    )
+                ]
+                if (inspected.some((activity) => !activity))
+                    throw new Error('Expected commit and PR metadata to persist')
                 for (const activity of inspected) {
                     const stats = activity.files.map((file) => file.lineStats).filter(Boolean)
                     if (
@@ -248,7 +355,6 @@ if (mode === 'doctor') {
                     )
                         throw new Error('Persisted line statistics differ from the fixture')
                 }
-                if (inspected.length !== 2) throw new Error('Expected commit and PR metadata to persist')
             } finally {
                 db.close()
             }
@@ -339,175 +445,35 @@ if (mode === 'doctor') {
                 dirname(target) === resolve(tmpdir()) &&
                 target.startsWith(resolve(tmpdir()) + sep + 'gitorian-import-')
             )
-                rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+                await rm(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
             else cleanupError = `Refusing cleanup outside the owned scratch directory: ${target}`
         } catch (error) {
             cleanupError = String(error)
         }
         report.cleanup = { removed: !existsSync(scratch), error: cleanupError }
-        report.evidenceRetained = (
-            mode === 'app-updates'
-                ? [
-                      'actions.jsonl',
-                      '05-update-ready-toast.png',
-                      '05-narrow-update-ready-toast.png',
-                      '06-update-popover.png',
-                      '06-hub-update-popover.png',
-                      'writing-performance.json',
-                      'installer-handoff.json',
-                      'persisted-drafts.json',
-                      'journey.json'
-                  ]
-                : mode === 'activity-counts' || mode === 'activity-filters' || mode === 'activity-days'
-                  ? [
-                        'actions.jsonl',
-                        mode === 'activity-counts'
-                            ? 'activity-counts.png'
-                            : mode === 'activity-days'
-                              ? 'activity-days.png'
-                              : 'grouped-filters.png',
-                        'journey.json',
-                        ...(mode === 'activity-counts' ? ['summary-counter-motion.json'] : []),
-                        ...(mode === 'activity-days'
-                            ? [
-                                  'persisted-activities.json',
-                                  'hub-previews.png',
-                                  'workspace-previews.png',
-                                  'hub-collapse-motion.json',
-                                  'workspace-collapse-motion.json',
-                                  'hub-collapsed.png',
-                                  'workspace-collapsed.png'
-                              ]
-                            : [])
-                    ]
-                  : mode === 'hub-dialog'
-                    ? [
-                          'actions.jsonl',
-                          'hub-before-windowed.png',
-                          'hub-dialog-windowed.png',
-                          'hub-dialog-maximized.png',
-                          'hub-dialog-restored.png',
-                          'source-hover-light.png',
-                          'source-hover-dark.png',
-                          'source-hover-narrow.png',
-                          'journey.json'
-                      ]
-                    : mode === 'publishing'
-                      ? [
-                            'actions.jsonl',
-                            'published-to-notion.png',
-                            'updated-in-notion.png',
-                            'publish-failed.png',
-                            'persisted-entries.json',
-                            'http-requests.json',
-                            'journey.json'
-                        ]
-                      : mode === 'window-chrome'
-                        ? [
-                              'actions.jsonl',
-                              '01-frame-hidden.png',
-                              '02-controls-revealed.png',
-                              '03-reduced-motion.png',
-                              '04-reference-frame-dark.png',
-                              '04-reference-frame-light.png'
-                          ]
-                        : mode === 'line-statistics'
-                          ? [
-                                'doctor.json',
-                                'actions.jsonl',
-                                'hub-commit-breakdown.png',
-                                'hub-pr-breakdown.png',
-                                'workspace-details.png',
-                                'selected-file-diff.png',
-                                'persisted-activities.json',
-                                'journey.json'
-                            ]
-                          : mode === 'inspector-tabs'
-                            ? [
-                                  'doctor.json',
-                                  'actions.json',
-                                  'docked-dark-details.png',
-                                  'reference-dark-details.png',
-                                  'reference-light-related.png',
-                                  'journey.json'
-                              ]
-                            : disclosureMode
-                              ? [
-                                    'doctor.json',
-                                    'actions.jsonl',
-                                    'disclosure-motion.json',
-                                    'disclosure.png',
-                                    'journey.json'
-                                ]
-                              : onboardingMode
-                                ? [
-                                      'doctor.json',
-                                      'actions.jsonl',
-                                      '01-first-launch.png',
-                                      '01c-collapsed.png',
-                                      '01e-dismiss-tooltip.png',
-                                      'header-actions.json',
-                                      'header-geometry.json',
-                                      process.env.GITORIAN_VERIFY_ONBOARDING_INLINE === '1'
-                                          ? 'completion-motion.json'
-                                          : 'dismiss-motion.json',
-                                      process.env.GITORIAN_VERIFY_ONBOARDING_INLINE === '1'
-                                          ? '05-inline-setup.png'
-                                          : '05-resume-popover.png',
-                                      '09-complete-stats.png',
-                                      'preferences.json',
-                                      'persisted-repositories.json'
-                                  ]
-                                : mode === 'notion'
-                                  ? [
-                                        'doctor.json',
-                                        'actions.jsonl',
-                                        'http-requests.json',
-                                        'persisted-settings.json',
-                                        'notion-01-ready.png',
-                                        'notion-immediate-search.png',
-                                        'notion-search-loading.png',
-                                        'notion-loading-layouts.json',
-                                        'notion-loading-contrast.json',
-                                        'notion-branch-skeleton-end.png',
-                                        'notion-remote-title-result.png',
-                                        'notion-page-link-result.png',
-                                        'notion-07-connected.png',
-                                        'notion-09-disconnected.png',
-                                        'notion-provisioned.json',
-                                        'captures.json'
-                                    ]
-                                  : []
-        ).every((file) => existsSync(join(output, file)))
-        if (mode === 'pr-week')
-            report.evidenceRetained = [
-                'hub-boundary.png',
-                'workspace-boundary.png',
-                'hub-lifecycle-hover.png',
-                'workspace-lifecycle-hover.png',
-                'hub-all-in-week.png',
-                'hub-starts-in-week-later.png',
-                'workspace-starts-in-week-later.png',
-                'hub-native-commit.png',
-                'workspace-native-commit.png',
-                'workspace-related.png',
-                'reference-no-week.png',
-                'journey.json'
-            ].every((file) => existsSync(join(output, file)))
-        if (mode === 'citations')
-            report.evidenceRetained = [
-                'palette-open.png',
-                'picker.png',
-                'palette-empty.png',
-                'palette-motion.gif',
-                'cited.png',
-                'destination.png',
-                'journey.json'
-            ].every((file) => existsSync(join(output, file)))
+        report.missingEvidence = ['journey.json', ...journeys[mode].evidence].filter(
+            (file) => !existsSync(join(output, file))
+        )
+        report.evidenceRetained = report.missingEvidence.length === 0
         report.passed &&= report.cleanup.removed && report.evidenceRetained
         report.finishedAt = new Date().toISOString()
         writeFileSync(join(output, 'run.json'), JSON.stringify(report, null, 2))
     }
-    console.info(JSON.stringify(report, null, 2))
+    const { passed, cleanup, evidenceRetained, missingEvidence, error } = report
+    console.info(
+        JSON.stringify(
+            {
+                feature: mode,
+                passed,
+                cleanup,
+                evidenceRetained,
+                missingEvidence,
+                error,
+                report: join(output, 'run.json')
+            },
+            null,
+            2
+        )
+    )
     process.exitCode = report.passed ? 0 : 1
 }

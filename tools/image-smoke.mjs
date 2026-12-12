@@ -1,3 +1,6 @@
+import { tsImport } from 'tsx/esm/api'
+import { deepStrictEqual } from 'node:assert'
+import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { seedJournal } from './seed-journal.mjs'
 import { app, dialog, ipcMain } from 'electron'
@@ -7,44 +10,25 @@ import { pathToFileURL } from 'node:url'
 import sharp from 'sharp'
 
 // Isolated desktop fixture. Never uses the person's journal, tokens, or providers.
-mkdirSync(resolve('.ai-docs'), { recursive: true })
+mkdirSync(resolve('.ai-docs/verification'), { recursive: true })
 const appRoot = process.env.IMAGE_SMOKE_APP ?? '.'
-const directory = mkdtempSync(resolve('.ai-docs/image-smoke-'))
-app.setPath('userData', directory)
+const directory = mkdtempSync(resolve('.ai-docs/verification/image-smoke-'))
+const profile = process.env.GITORIAN_SMOKE_PROFILE
+app.setPath('userData', profile)
 seedWindowedProfile(app.getPath('userData'))
-const day = new Date()
-day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7))
-const week = day.toISOString().slice(0, 10)
+const { initialState, weekOf } = await tsImport('../src/shared/model.ts', import.meta.url)
+const state = initialState()
 const empty = { type: 'doc', content: [{ type: 'paragraph' }] }
-const state = {
-    version: 1,
-    repositories: [],
-    activities: [],
-    drafts: [
-        {
-            id: 'image-smoke',
-            week,
-            title: 'Designs this week',
-            body: empty,
-            selections: [],
-            updatedAt: new Date().toISOString()
-        }
-    ],
-    entries: [],
-    coverage: [],
-    revisions: [],
-    diffs: {},
-    saves: [],
-    settings: {
-        weekStart: 1,
-        timezone: 'UTC',
-        refreshMinutes: 0,
-        template: empty,
-        githubLogin: '',
-        layout: { order: ['activity', 'draft', 'details'], hidden: [], sizes: { activity: 24, draft: 46, details: 30 } }
-    }
-}
-await seedJournal(directory, state)
+state.settings = { ...state.settings, weekStart: 1, timezone: 'UTC', refreshMinutes: 0, template: empty }
+state.drafts.push({
+    id: 'image-smoke',
+    week: weekOf(new Date(), state.settings),
+    title: 'Designs this week',
+    body: empty,
+    selections: [],
+    updatedAt: new Date().toISOString()
+})
+await seedJournal(profile, state)
 const png = await sharp(
     Buffer.from(
         '<svg width="1200" height="600"><rect width="1200" height="600" fill="#f4f1eb"/><rect x="100" y="200" width="280" height="160" rx="16" fill="#d1dfd1"/><rect x="800" y="200" width="280" height="160" rx="16" fill="#d3dceb"/><path d="M380 280H800" stroke="#3c4540" stroke-width="5"/><text x="170" y="295" font-size="32">Editor</text><text x="850" y="295" font-size="32">Journal</text><text x="410" y="150" font-size="42">Writing with images</text></svg>'
@@ -53,7 +37,7 @@ const png = await sharp(
     .png()
     .toBuffer()
 const base64 = png.toString('base64')
-const pickerFile = join(directory, 'system.png')
+const pickerFile = join(profile, 'system.png')
 writeFileSync(pickerFile, png)
 let imageChoice = [pickerFile]
 let imagePickCount = 0
@@ -75,11 +59,11 @@ ipcMain.handle = (channel, handler) =>
             : handler
     )
 let checking = false
-const backup = join(directory, 'backup.json')
+const backup = join(profile, 'backup.json')
 dialog.showSaveDialog = (_window, options) =>
     Promise.resolve({
         canceled: false,
-        filePath: options?.defaultPath?.startsWith('journal-image.') ? join(directory, options.defaultPath) : backup
+        filePath: options?.defaultPath?.startsWith('journal-image.') ? join(profile, options.defaultPath) : backup
     })
 dialog.showOpenDialog = async (_owner, options) => {
     if (options?.title !== 'Choose journal images') return { canceled: false, filePaths: [backup] }
@@ -96,7 +80,7 @@ dialog.showOpenDialog = async (_owner, options) => {
 dialog.showMessageBox = () => Promise.resolve({ response: 1, checkboxChecked: false })
 setTimeout(() => {
     console.error('Image smoke timed out')
-    app.exit(1)
+    finishSmoke(false)
 }, 120000).unref()
 app.on('browser-window-created', (_, window) => {
     window.show = () => window.hide()
@@ -143,7 +127,7 @@ app.on('browser-window-created', (_, window) => {
                 const source = process.env.IMAGE_SMOKE_LIGHTBOX
                 if (source !== '1') imageChoice = [source]
                 else {
-                    const tall = join(directory, 'tall.png')
+                    const tall = join(profile, 'tall.png')
                     await sharp({ create: { width: 2400, height: 9000, channels: 3, background: '#d8efff' } })
                         .png()
                         .toFile(tall)
@@ -277,7 +261,7 @@ app.on('browser-window-created', (_, window) => {
                     assert(resized.fits, `Tall image clipped at ${width}px`)
                 }
                 console.info(JSON.stringify({ lightboxPassed: true, directory }))
-                app.exit(0)
+                finishSmoke(true)
                 return
             }
             if (process.env.IMAGE_SMOKE_REGRESSIONS) {
@@ -417,7 +401,7 @@ app.on('browser-window-created', (_, window) => {
                 writeFileSync(join(directory, 'regressions.png'), await screenshot())
                 if (failures.length) throw new Error(failures.join('; '))
                 console.info(JSON.stringify({ regressionsPassed: true, directory }))
-                app.exit(0)
+                finishSmoke(true)
                 return
             }
             // Exercise the real slash command, preload bridge and native picker import handler.
@@ -521,10 +505,10 @@ app.on('browser-window-created', (_, window) => {
             await js(`window.journal.invoke({type:'import'})`)
             const restored = await js(`window.journal.invoke({type:'state'}).then(r=>r.state)`)
             assert(
-                restored.restoreId &&
-                    JSON.stringify(restored.drafts[0].body) === JSON.stringify(persisted.drafts[0].body),
-                'Restore changed writing'
+                restored.restoreId && restored.restoreId !== persisted.restoreId,
+                'Restore did not replace the journal'
             )
+            deepStrictEqual(restored.drafts[0].body, persisted.drafts[0].body)
             await new Promise((done) => {
                 window.webContents.once('did-finish-load', done)
                 window.webContents.reload()
@@ -545,18 +529,29 @@ app.on('browser-window-created', (_, window) => {
             await js(`document.querySelector('[aria-label="Zoom in"]').click()`)
             await wait(`document.querySelector('.journal-lightbox-stage').dataset.zoomed==='true'`)
             await js(`document.querySelector('[aria-label="Fit image"]').click()`)
+            await wait(`!document.querySelector('.journal-lightbox-stage').dataset.zoomed`)
             await js(`document.querySelector('.journal-lightbox-stage').focus()`)
-            window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' })
-            await wait(`document.querySelector('.journal-lightbox [role="status"]').textContent==='Image 2 of 4'`)
+            await wait(`document.activeElement.matches('.journal-lightbox-stage')`)
+            await wait(`document.querySelector('.journal-lightbox [role="status"]').textContent==='Image 1 of 4'`)
+            for (const type of ['keyDown', 'keyUp'])
+                await cdp('Input.dispatchKeyEvent', {
+                    type,
+                    key: 'ArrowRight',
+                    code: 'ArrowRight',
+                    windowsVirtualKeyCode: 39
+                })
+            await wait(
+                `document.querySelector('.journal-lightbox [role="status"]').textContent==='Image 2 of 4. Editor to journal flow'`
+            )
             const imageId = await js(`document.querySelector('.journal-lightbox-stage img').src.split('/').pop()`)
             await js(`window.journal.images.save(${JSON.stringify(imageId)})`)
-            assert(readFileSync(join(directory, 'journal-image.png')).equals(png), 'Downloaded image bytes changed')
+            assert(readFileSync(join(profile, 'journal-image.png')).equals(png), 'Downloaded image bytes changed')
             const svgId = await js(
                 `Array.from(document.querySelectorAll('.journal-image-preview img')).find(i=>i.naturalWidth===100).src.split('/').pop()`
             )
             await js(`window.journal.images.save(${JSON.stringify(svgId)})`)
             assert(
-                readFileSync(join(directory, 'journal-image.svg'), 'utf8') === svg,
+                readFileSync(join(profile, 'journal-image.svg'), 'utf8') === svg,
                 'Downloaded SVG lost its original vector bytes'
             )
             console.info('Native image download passed')
@@ -613,7 +608,7 @@ app.on('browser-window-created', (_, window) => {
                     directory
                 })
             )
-            app.exit(0)
+            finishSmoke(true)
         } catch (error) {
             console.error(error)
             try {
@@ -621,7 +616,7 @@ app.on('browser-window-created', (_, window) => {
             } catch {
                 /* Preserve the original smoke failure. */
             }
-            app.exit(1)
+            finishSmoke(false)
         }
     })
 })

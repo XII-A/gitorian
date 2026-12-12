@@ -1,12 +1,13 @@
+import { waitForDiffLine } from './wait-for-renderer.mjs'
+import { finishSmoke } from './smoke-exit.mjs'
 import { app, dialog } from 'electron'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 
-const directory = mkdtempSync(join(tmpdir(), 'gitorian-acquisition-'))
+const directory = process.env.GITORIAN_SMOKE_PROFILE
 const repositories = join(directory, 'repositories')
 app.setPath('userData', directory)
 for (let index = 0; index < 24; index++) {
@@ -158,14 +159,8 @@ app.on('browser-window-created', (_, window) => {
             )
             window.webContents.sendInputEvent({ type: 'mouseDown', ...diffTab, button: 'left', clickCount: 1 })
             window.webContents.sendInputEvent({ type: 'mouseUp', ...diffTab, button: 'left', clickCount: 1 })
-            for (let attempt = 0; attempt < 100; attempt++) {
-                if (await window.webContents.executeJavaScript(`!!document.querySelector('.diff-viewer .file-diff')`))
-                    break
-                await pause(50)
-            }
-            result.workerDiffRendered = await window.webContents.executeJavaScript(
-                `!!document.querySelector('.diff-viewer .file-diff') && document.querySelector('.diff-viewer').textContent.includes('A real change to inspect.')`
-            )
+            await waitForDiffLine(window, 'A real change to inspect.')
+            result.workerDiffRendered = true
             result.cachedWorkspaceDetailsOpenImmediately = await window.webContents.executeJavaScript(`(async()=>{
                 const inspector=document.querySelector('.ws-inspector')
                 let loading=false
@@ -188,25 +183,16 @@ app.on('browser-window-created', (_, window) => {
             )
                 throw new Error(JSON.stringify(result))
             console.info(JSON.stringify(result))
-            app.exit(0)
+            finishSmoke(true)
         } catch (error) {
             console.error(error)
             console.error(await window.webContents.executeJavaScript(`document.body.innerText.slice(0,4000)`))
-            app.exit(1)
+            finishSmoke(false)
         }
     })
 })
-app.on('will-quit', () => {
-    const target = resolve(directory)
-    if (!target.startsWith(resolve(tmpdir()) + sep) || !target.includes('gitorian-acquisition-')) return
-    try {
-        rmSync(target, { recursive: true, force: true })
-    } catch {
-        /* Chromium can retain locks until exit. */
-    }
-})
 setTimeout(() => {
     console.error('Acquisition smoke timed out')
-    app.exit(1)
+    finishSmoke(false)
 }, 45000).unref()
 await import(pathToFileURL(resolve('out/main/index.js')).href)

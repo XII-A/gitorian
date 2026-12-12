@@ -1,106 +1,138 @@
-import { app, BrowserWindow } from 'electron'
+import { app } from 'electron'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { tsImport } from 'tsx/esm/api'
+import { strict as assert } from 'node:assert'
+import { seedJournal } from './seed-journal.mjs'
+import { finishSmoke } from './smoke-exit.mjs'
+import { waitForRenderer } from './wait-for-renderer.mjs'
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const assert = (value, message) => {
-    if (!value) throw new Error(message)
-}
-setTimeout(() => {
-    console.error('History reader smoke timed out')
-    app.exit(1)
-}, 30000).unref()
-app.whenReady().then(async () => {
-    const window = new BrowserWindow({
-        show: false,
-        width: 1440,
-        height: 1000,
-        useContentSize: true,
-        webPreferences: {
-            offscreen: true,
-            backgroundThrottling: false,
-            preload: resolve('tools/history-smoke-preload.cjs')
-        }
-    })
-    window.webContents.on('paint', () => {
-        /* Keep offscreen frames flowing for real wheel input. */
-    })
-    window.webContents.setFrameRate(60)
-    const evaluate = (expression) => window.webContents.executeJavaScript(expression)
-    const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`)
-    const read = () =>
-        evaluate(`(() => {
-        const body=document.querySelector('.history-article .tiptap'), viewport=document.querySelector('.history-document [role=region]');
-        return { title:document.querySelector('.history-article h2').textContent, body:body.textContent,
-            scrollTop:viewport.scrollTop, height:viewport.clientHeight, content:viewport.scrollHeight, rect:viewport.getBoundingClientRect().toJSON() };
-    })()`)
-    try {
-        await window.loadFile(resolve('out/renderer/index.html'))
-        for (let i = 0; i < 100 && !(await evaluate(`!!document.querySelector('.history-trigger')`)); i++)
-            await pause(25)
-        await click('.history-trigger')
-        await pause(350)
-        await click('.history-row')
-        await pause(350)
-        const first = await read()
-        assert(first.body.length > 6000 && first.content > first.height * 2, 'Long sample fixture is missing')
-        window.webContents.debugger.attach('1.3')
-        const wheel = async (amount) => {
-            const { rect } = await read()
-            const point = { x: Number(rect.x) + Number(rect.width) / 2, y: Number(rect.y) + Number(rect.height) / 2 }
-            await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
-            await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', {
-                type: 'mouseWheel',
-                ...point,
-                deltaX: 0,
-                deltaY: amount
-            })
-            await pause(250)
-        }
-        await wheel(600)
-        assert((await read()).scrollTop > 0, 'Modal scroll lock blocked a real wheel over the reader')
-        const dialog = await evaluate(`window.__readerSmokeNode=document.querySelector('.history-entry-dialog'); true`)
-        assert(dialog, 'Reader missing')
-        for (let i = 0; i < 3; i++) {
-            await click('.history-month li:nth-child(2) .history-row')
-            await pause(80)
-            const short = await read()
-            assert(short.body !== first.body && short.body.length < 1000, 'Short entry body did not update')
-            await click('.history-row')
-            await pause(80)
-            const back = await read()
-            assert(
-                back.title === first.title && back.body === first.body,
-                'Returning to the long entry changed only the title'
-            )
-            assert(back.scrollTop === 0, 'Selected entry did not reset reader scroll')
-            assert(
-                await evaluate(`document.querySelector('.history-entry-dialog')===window.__readerSmokeNode`),
-                'Entry switching remounted the dialog'
+const profile = process.env.GITORIAN_SMOKE_PROFILE
+app.setPath('userData', profile)
+const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+const entries = [
+    {
+        id: 'smoke-long',
+        title: 'Long weekly entry',
+        date: '2026-10-12',
+        body: {
+            type: 'doc',
+            content: Array.from({ length: 40 }, (_, index) =>
+                paragraph(
+                    `Section ${index + 1}. This week I worked through the journal reader, checked its scrolling, and revisited earlier entries. The content should remain readable and return intact after choosing a different week.`
+                )
             )
         }
-        await wheel(600)
-        assert((await read()).scrollTop > 0, 'Restored long entry no longer scrolls')
-        await click('.entry-history [aria-label="Close drawer"]')
-        await pause(350)
-        assert(
-            await evaluate(
-                `!document.querySelector('.history-entry-dialog') && getComputedStyle(document.body).pointerEvents!=='none'`
-            ),
-            'Closing the pair leaked the reader or body lock'
-        )
-        console.info(
-            JSON.stringify({
-                realWheelScroll: true,
-                longShortLongBodyRestored: true,
-                repeatedSelections: 3,
-                dialogRetained: true,
-                cleanup: true,
-                passed: true
-            })
-        )
-        app.exit(0)
-    } catch (error) {
-        console.error(error)
-        app.exit(1)
+    },
+    {
+        id: 'smoke-short',
+        title: 'Short weekly entry',
+        date: '2026-10-05',
+        body: {
+            type: 'doc',
+            content: [paragraph('A short entry for checking that switching weeks updates the entire document.')]
+        }
     }
-})
+].map((entry) => ({ ...entry, url: '', refreshedAt: `${entry.date}T12:00:00Z` }))
+
+async function checkReader(window) {
+    const contents = window.webContents
+    const evaluate = (expression) => contents.executeJavaScript(expression)
+    const until = (test, label) => evaluate(`(${waitForRenderer})(() => ${test}, ${JSON.stringify(label)})`)
+    const click = async (selector) => {
+        const find = `document.querySelector(${JSON.stringify(selector)})`
+        await until(find, selector)
+        await evaluate(find + '.click()')
+    }
+    const view = 'document.querySelector(\'.history-document [role="region"]\')'
+    /** @param {number} index */
+    const select = async (index) => {
+        await click(`.history-month li:nth-child(${index + 1}) .history-row`)
+        const { title, body } = entries[index]
+        await until(
+            `document.querySelector('.history-article h2')?.textContent === ${JSON.stringify(title)} &&
+            document.querySelector('.history-article .tiptap')?.textContent.startsWith(${JSON.stringify(body.content[0].content[0].text)})`,
+            title
+        )
+        const displayed = await evaluate(`document.querySelector('.history-article .tiptap').textContent`)
+        assert.equal(
+            displayed,
+            body.content.map((node) => node.content[0].text).join(''),
+            'The displayed entry body did not follow the selection'
+        )
+        assert.equal(await evaluate(view + '.scrollTop'), 0, 'Selected entry did not reset reader scroll')
+    }
+    await click('.history-trigger')
+    await select(0)
+    await until(`${view}.scrollHeight > ${view}.clientHeight * 2`, 'a scrollable long entry')
+    await evaluate(`window.__readerSmokeNode = document.querySelector('.history-entry-dialog'); true`)
+    contents.debugger.attach('1.3')
+    const wheel = async () => {
+        await until(
+            `(() => {
+            const viewport = ${view}
+            const rect = viewport.getBoundingClientRect()
+            return viewport.contains(document.elementFromPoint(rect.x+rect.width/2, rect.y+rect.height/2))
+        })()`,
+            'the reader to be under the pointer'
+        )
+        const point = await evaluate(`(() => {
+            const rect=${view}.getBoundingClientRect()
+            return {x:rect.x+rect.width/2, y:rect.y+rect.height/2}
+        })()`)
+        await contents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+        await contents.debugger.sendCommand('Input.dispatchMouseEvent', {
+            type: 'mouseWheel',
+            ...point,
+            deltaX: 0,
+            deltaY: 600
+        })
+        await until(view + '.scrollTop > 0', 'real wheel scrolling in the reader')
+    }
+    await wheel()
+    for (let i = 0; i < 3; i++) {
+        await select(1)
+        await select(0)
+        assert(
+            await evaluate(`document.querySelector('.history-entry-dialog')===window.__readerSmokeNode`),
+            'Entry switching remounted the dialog'
+        )
+    }
+    await wheel()
+    await click('.entry-history [aria-label="Close drawer"]')
+    await until(
+        `!document.querySelector('.history-entry-dialog') && getComputedStyle(document.body).pointerEvents!=='none'`,
+        'closing the reader and releasing the body lock'
+    )
+    console.info(
+        JSON.stringify({
+            realWheelScroll: true,
+            longShortLongBodyRestored: true,
+            repeatedSelections: 3,
+            dialogRetained: true,
+            cleanup: true,
+            passed: true
+        })
+    )
+}
+
+function fail(error) {
+    console.error(error)
+    finishSmoke(false)
+}
+async function run() {
+    const { initialState } = await tsImport('../src/shared/model.ts', import.meta.url)
+    const state = initialState()
+    state.settings.refreshMinutes = 0
+    await seedJournal(profile, { ...state, entries })
+    app.once('browser-window-created', (_, window) => {
+        window.show = () => window.showInactive()
+        window.webContents.setBackgroundThrottling(false)
+        window.webContents.once('did-finish-load', () => {
+            void checkReader(window).then(() => finishSmoke(true), fail)
+        })
+    })
+    await import(pathToFileURL(resolve('out/main/index.js')).href)
+}
+setTimeout(() => fail(new Error('History reader smoke timed out')), 30000).unref()
+await run().catch(fail)

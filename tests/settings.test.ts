@@ -1,15 +1,12 @@
-import { journalState, editDraft } from './database-fixtures'
 import { Effect } from 'effect'
 import { JournalError } from '../src/main/journal-context'
 import { run } from './effect-fixtures'
 import { expect, it } from 'vitest'
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
-import { tmpdir } from 'node:os'
+import { mkdir, realpath } from 'node:fs/promises'
+import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { discoverRepositories } from '../src/main/repository-discovery'
-import { journal, workspace } from './fixtures'
+import { journal } from './fixtures'
 import { stateSchema, initialState, type Repository, type RepositoryImportProgress } from '../src/shared/model'
 import { hasUnsavedSettings } from '../src/renderer/settings-model'
 it('warns for unsaved preferences, template and repository edits while destination changes apply independently', () => {
@@ -75,36 +72,32 @@ it('compares against the latest saved settings and ignores refreshed metadata an
     ).toBe(false)
 })
 const execute = promisify(execFile)
-it('imports nested repositories once, skips dependency folders, and resumes stopped tracking', async () => {
-    const app = await workspace()
-    const parent = await mkdtemp(join(tmpdir(), 'gitorian-discovery-'))
+it('imports only selected working trees from a current scan and resumes stopped tracking', async () => {
+    const app = await journal()
+    const parent = join(app.directory, 'projects')
     try {
-        const paths = [join(parent, 'one'), join(parent, 'team', 'two'), join(parent, 'node_modules', 'ignored')]
-        for (const path of paths) {
-            await mkdir(path, { recursive: true })
-            await execute('git', ['init', '-b', 'main'], { cwd: path, windowsHide: true })
-        }
-        await mkdir(join(parent, 'one', 'nested'), { recursive: true })
-        await execute('git', ['init'], { cwd: join(parent, 'one', 'nested'), windowsHide: true })
-        await mkdir(join(parent, 'broken', '.git'), { recursive: true })
-        const discovered = await discoverRepositories(parent)
-        expect(discovered.paths).toContain(await realpath(paths[0]))
-        expect(discovered.paths).not.toContain(paths[2])
+        const one = join(parent, 'one')
+        for (const path of [one, join(parent, 'team', 'two'), join(parent, 'unchecked')])
+            await execute('git', ['init', '--template=', '-b', 'main', path], { windowsHide: true })
+        for (const path of [join(one, 'nested'), join(parent, 'node_modules', 'ignored'), join(parent, 'broken')])
+            await mkdir(join(path, '.git'), { recursive: true })
+        const abandoned = (await run(app.service.scanRepositories(parent))).repositoryScan!
         const progress: RepositoryImportProgress[] = []
         const scan = (await run(app.service.scanRepositories(parent, (update) => progress.push(update))))
             .repositoryScan!
-        expect((await journalState(app.store)).repositories).toHaveLength(1)
-        expect((await journalState(app.store)).repositoryImport).toBeUndefined()
+        expect(scan.repositories.map((item) => item.name).sort()).toEqual(['broken', 'one', 'two', 'unchecked'])
+        const selected = scan.repositories.filter((item) => item.name !== 'unchecked').map((item) => item.path)
+        await expect(run(app.service.importRepositories(abandoned.id, selected))).rejects.toThrow('expired')
+        await expect(run(app.service.importRepositories(scan.id, [app.directory]))).rejects.toThrow('scanned folder')
+        await expect(run(app.service.importRepositories(scan.id, []))).rejects.toThrow('Select repositories')
+        expect(app.store.config.repositories).toEqual([])
+        expect(app.store.config.repositoryImport).toBeUndefined()
         const first = await run(
-            app.service.importRepositories(
-                scan.id,
-                scan.repositories.map((item) => item.path),
-                (update) => progress.push(update)
-            )
+            app.service.importRepositories(scan.id, [...selected, selected[0]], (update) => progress.push(update))
         )
         expect(progress[0]).toEqual({ stage: 'discovering', scanned: 0, found: 0 })
         const discovery = progress.filter((update) => update.stage === 'discovering')
-        expect(discovery.at(-1)?.found).toBe(3)
+        expect(discovery.at(-1)?.found).toBe(4)
         expect(discovery.map((update) => update.scanned)).toEqual([...discovery.keys()])
         expect(progress.filter((update) => update.stage === 'processing')).toEqual([
             { stage: 'processing', completed: 0, total: 3 },
@@ -114,69 +107,32 @@ it('imports nested repositories once, skips dependency folders, and resumes stop
         ])
         expect(first.message).toContain('Added 2 repositories.')
         expect(first.message).toContain('1 unreadable or invalid folders skipped.')
-        expect(first.state.repositories.map((repo) => repo.name)).toContain('two')
-        expect(first.state.repositories).toHaveLength(3)
-        const tracked = (await journalState(app.store)).repositories.find((repo) => repo.name === 'one')!
-        const id = tracked.id
-        tracked.removed = true
-        await app.store.saveRepository(tracked)
+        expect(first.state.repositories.map((repo) => repo.name).sort()).toEqual(['one', 'two'])
+        expect(app.store.config.repositoryImport?.total).toBe(3)
+        await expect(run(app.service.importRepositories(scan.id, selected))).rejects.toThrow('expired')
+        const tracked = app.store.config.repositories.find((repo) => repo.name === 'one')!
+        expect(tracked.path).toBe(await realpath(one))
+        await app.store.saveRepository({ ...tracked, removed: true })
         const rescan = (await run(app.service.scanRepositories(parent))).repositoryScan!
         expect(rescan.repositories.find((item) => item.name === 'one')?.status).toBe('stopped')
         expect(rescan.repositories.find((item) => item.name === 'two')?.status).toBe('tracked')
-        const again = await run(
-            app.service.importRepositories(
-                rescan.id,
-                rescan.repositories.map((item) => item.path)
-            )
-        )
+        const again = await run(app.service.importRepositories(rescan.id, selected))
         expect(again.message).toContain('Added 0 repositories.')
         expect(again.message).toContain('Resumed tracking 1.')
-        expect(again.state.repositories).toHaveLength(3)
-        expect(again.state.repositories.find((repo) => repo.id === id)?.removed).toBe(false)
-        // A selected subdirectory of an existing repository cannot create a duplicate.
-        await expect(run(app.service.addRepository(join(app.directory, '.git')))).rejects.toThrow()
+        expect(again.state.repositories).toHaveLength(2)
+        expect(again.state.repositories.find((repo) => repo.id === tracked.id)?.removed).toBe(false)
+        const subfolder = join(one, 'src')
+        await mkdir(subfolder)
+        await expect(run(app.service.addRepository(subfolder))).rejects.toThrow('already tracked')
     } finally {
         await app.close()
-        const target = resolve(parent)
-        if (target.startsWith(resolve(tmpdir()) + sep) && target.includes('gitorian-discovery-'))
-            await rm(target, { recursive: true, force: true })
-    }
-})
-it('imports only checked repositories and rejects stale scans and paths outside the scan', async () => {
-    const app = await workspace()
-    const parent = await mkdtemp(join(tmpdir(), 'gitorian-selection-'))
-    try {
-        for (const name of ['include', 'exclude']) {
-            const path = join(parent, name)
-            await mkdir(path)
-            await promisify(execFile)('git', ['init', '-b', 'main'], { cwd: path, windowsHide: true })
-        }
-        const abandoned = (await run(app.service.scanRepositories(parent))).repositoryScan!
-        const scan = (await run(app.service.scanRepositories(parent))).repositoryScan!
-        await expect(run(app.service.importRepositories(abandoned.id, [scan.repositories[0].path]))).rejects.toThrow(
-            'expired'
-        )
-        await expect(run(app.service.importRepositories(scan.id, [app.directory]))).rejects.toThrow('scanned folder')
-        await expect(run(app.service.importRepositories(scan.id, []))).rejects.toThrow('Select repositories')
-        expect((await journalState(app.store)).repositories).toHaveLength(1)
-        const selected = scan.repositories.find((item) => item.name === 'include')!.path
-        await run(app.service.importRepositories(scan.id, [selected, selected]))
-        expect((await journalState(app.store)).repositories.map((item) => item.name)).toContain('include')
-        expect((await journalState(app.store)).repositories.map((item) => item.name)).not.toContain('exclude')
-        expect((await journalState(app.store)).repositoryImport?.total).toBe(1)
-        await expect(run(app.service.importRepositories(scan.id, [selected]))).rejects.toThrow('expired')
-    } finally {
-        await app.close()
-        const target = resolve(parent)
-        if (target.startsWith(resolve(tmpdir()) + sep) && target.includes('gitorian-selection-'))
-            await rm(target, { recursive: true, force: true })
     }
 })
 it('uses a saved Arc template for new drafts without changing existing writing', async () => {
     const app = await journal()
     try {
         await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
-        const original = structuredClone((await journalState(app.store)).drafts[0].body)
+        const original = (await app.store.draftForWeek('2026-10-05'))!.body
         const template = {
             type: 'doc',
             content: [
@@ -184,7 +140,7 @@ it('uses a saved Arc template for new drafts without changing existing writing',
                 { type: 'paragraph', content: [{ type: 'text', text: 'Keep one lesson.', marks: [{ type: 'bold' }] }] }
             ]
         }
-        const openSettings = structuredClone((await journalState(app.store)).settings)
+        const openSettings = structuredClone(app.store.config.settings)
         await app.store.setDestination({
             kind: 'page',
             id: 'newly-confirmed-page',
@@ -192,14 +148,14 @@ it('uses a saved Arc template for new drafts without changing existing writing',
             dateProperty: ''
         })
         await run(app.service.handle({ type: 'settings', settings: { ...openSettings, template } }))
-        expect((await journalState(app.store)).settings.destination?.id).toBe('newly-confirmed-page')
+        expect(app.store.config.settings.destination?.id).toBe('newly-confirmed-page')
         await run(app.service.handle({ type: 'newDraft', week: '2026-10-12' }))
-        expect((await journalState(app.store)).drafts[1].body).toEqual(template)
-        expect((await journalState(app.store)).drafts[0].body).toEqual(original)
-        await editDraft(app.store, 1, (draft) => {
-            draft.body.content![0].content![0].text = 'Edited independently'
-        })
-        expect((await journalState(app.store)).settings.template).toEqual(template)
+        const next = (await app.store.draftForWeek('2026-10-12'))!
+        expect(next.body).toEqual(template)
+        expect((await app.store.draftForWeek('2026-10-05'))!.body).toEqual(original)
+        next.body.content![0].content![0].text = 'Edited independently'
+        await app.store.saveDraft(next, next.version)
+        expect(app.store.config.settings.template).toEqual(template)
     } finally {
         await app.close()
     }
@@ -213,14 +169,14 @@ it('discards obsolete OAuth app settings from old journals without losing accoun
 it('reports invalid timezone settings through the recoverable journal failure channel', async () => {
     const app = await journal()
     try {
-        const before = structuredClone((await journalState(app.store)).settings)
+        const before = structuredClone(app.store.config.settings)
         const result = await run(
             app.service
                 .handle({ type: 'settings', settings: { ...before, timezone: 'Invalid/Zone' } })
                 .pipe(Effect.catchAll((error) => Effect.succeed({ failure: error instanceof JournalError })))
         )
         expect(result).toEqual({ failure: true })
-        expect((await journalState(app.store)).settings).toEqual(before)
+        expect(app.store.config.settings).toEqual(before)
     } finally {
         await app.close()
     }

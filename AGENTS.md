@@ -1,19 +1,6 @@
 # Working in Gitorian
 
-Before changing code or tests, or planning or running verification, read [coding standards](CODING_STANDARDS.md).
+Read [coding standards](CODING_STANDARDS.md) before editing code or tests, planning verification or running checks. Keep `.ai-docs/` local and ignored. Never track or commit its contents.
 
-- Never track or commit anything under `.ai-docs/`; keep its contents local and ignored.
-
-## Agent skills
-
-### Issue tracker
-
-Specs and tickets live in GitHub Issues for `XII-A/gitorian`. See [issue tracker](docs/agents/issue-tracker.md).
-
-### Triage labels
-
-Use [triage labels](docs/agents/triage-labels.md) when assigning a triage role.
-
-### Domain docs
-
-Read [domain docs](docs/agents/domain.md) before exploring domain terms or decisions.
+- For domain terms or decisions, start with the [glossary](GLOSSARY.md) and relevant ADRs in `docs/adr/` if present.
+- For specs, tickets or triage, use [GitHub Issues and labels](docs/agents/issue-tracker.md) in `XII-A/gitorian`.

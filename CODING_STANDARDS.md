@@ -1,37 +1,20 @@
 # Coding standards
 
-## Before implementation
+Use Node from [`.nvmrc`](.nvmrc), pnpm from [`package.json`](package.json) and Git. [Setup and development profiles](docs/development.md#run-locally).
 
-Read the conventions for each affected area:
+Read the conventions for the area you touch.
 
-- Renderer UI: [frontend](docs/frontend.md).
-- Main-process services, application work, or native adapters: [backend](src/main/README.md).
-- Effect code or tooling: [Effect patterns](docs/effect.md).
+- [Renderer](docs/frontend.md) for UI.
+- [Main process](src/main/README.md) for services, application work and native adapters. Read [storage](docs/database.md) for persistence.
+- [Effect](docs/effect.md) for Effect code and tooling.
+- [Testing](docs/testing.md) for test changes, runner selection and debugging.
 
-Define observable outcomes before implementation. For complex features, cover realistic failure, recovery, and persistence scenarios where relevant. When isolated tests are necessary, list failure modes and independent expected outcomes, then write tests before implementation.
+## Before and during implementation
 
-## Feature verification
+Define observable outcomes, including relevant failure, recovery and persistence cases. Write needed isolated tests first. Give each behavior one owning scenario at the module boundary. Preserve distinct outcomes when pruning.
 
-Use Vitest for domain and storage behavior, including persistence, repository acquisition, recovery and external-provider contracts. Give each automated outcome one owning scenario at the module interface.
+Run the affected tests, e.g. `pnpm test tests/state-updates.test.ts`. For desktop behavior, use [verify-gitorian](.agents/skills/verify-gitorian/SKILL.md) and update affected entry points in its recipes. Use disposable profiles, fixture data and simulated providers. External publishing requires explicit authorization.
 
-Review changed desktop behavior in Electron when native input, clipboard, preload or rendering matters. Include relevant keyboard selection, cancellation, editing and focus behavior in that review.
+## Handoff
 
-Use [verify-gitorian](.agents/skills/verify-gitorian/SKILL.md) for feature changes and update affected feature recipes and entry points.
-
-Use disposable profiles and fixture repositories, excluding personal journal data and integration credentials. Use journal-only fixtures for writing/publishing; create Git repositories only to test repository behavior. External publishing requires explicit authorization.
-
-Retain reproducible desktop review evidence under `.ai-docs/verification/` after cleanup.
-
-## Test changes
-
-Read [testing](docs/testing.md) when adding or migrating tests, choosing a runner, or debugging a failed journey.
-
-- Ownership: choose the smallest existing scenario that proves the behavior. Add regression coverage only for a real gap, extending the existing journey for the same user path. Give overlapping behavior one owning scenario and parameterize only distinct failure modes.
-- Assertions: use independent behavioral outcomes rather than implementation, fixture details, DOM structure, or object identity. Measure performance against meaningful bounds under realistic load.
-- Pruning: preserve useful existing behavior coverage when removing tests.
-
-## Verification scope
-
-During implementation and ordinary handoffs, verify the feature or change with affected journeys and focused existing tests. Require the selected checks to pass and report their results.
-
-Before creating a PR, run `pnpm verify:release` on the final source and require checks and compilation to pass. Follow the [final-revision verification requirements](docs/testing.md#final-revision-verification). Repeat verification after source edits or a failed run.
+Require focused checks and affected journeys to pass. Report results and gaps. Before opening a PR, run [`pnpm verify:release`](docs/testing.md#final-revision-verification) on the final source. Require a passing run after the last edit.

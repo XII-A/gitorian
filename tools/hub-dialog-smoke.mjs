@@ -1,3 +1,4 @@
+import { finishSmoke } from './smoke-exit.mjs'
 import { seedWindowedProfile } from './seed-windowed-profile.mjs'
 import { app, dialog, shell } from 'electron'
 import assert from 'node:assert/strict'
@@ -380,8 +381,7 @@ app.on('browser-window-created', (_, window) => {
         } catch (error) {
             console.error(error)
             writeFileSync(join(output, 'failure.png'), (await window.webContents.capturePage()).toPNG())
-            process.exitCode = 1
-            window.close()
+            finishSmoke(false)
         }
     })
 })

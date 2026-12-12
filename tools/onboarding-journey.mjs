@@ -275,7 +275,10 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
         // Retained light-theme visual fixture; production stays dark on OS changes.
         await js(`document.documentElement.dataset.theme=${JSON.stringify(theme)}; true`)
         await wait(`document.documentElement.dataset.theme===${JSON.stringify(theme)}`)
-        await pause(100)
+        // Sample the settled theme. A title's color can still be transitioning after its background changes.
+        await wait(
+            `!${setupCard}.getAnimations({subtree:true}).some(a=>a instanceof CSSTransition && a.playState==='running')`
+        )
         colors.push({
             theme,
             pairs: await js(`(() => {

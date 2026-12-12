@@ -1,5 +1,5 @@
 import { fingerprint } from '../src/main/git'
-import { journalState } from './database-fixtures'
+import { backupState } from './database-fixtures'
 import { run } from './effect-fixtures'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { coveredEntries, inbox } from '../src/shared/model'
@@ -11,7 +11,7 @@ beforeEach(() => {
     vi.setSystemTime(new Date('2026-10-08T12:00:00Z'))
 })
 afterEach(() => vi.useRealTimers())
-async function githubWorkspace(create = remoteWorkspace) {
+async function githubWorkspace(create: () => ReturnType<typeof remoteWorkspace> = remoteWorkspace) {
     const app = await create()
     app.remote.github = true
     // Model a provider round trip on the same clock as the refresh and quota windows.
@@ -19,7 +19,12 @@ async function githubWorkspace(create = remoteWorkspace) {
         vi.setSystemTime(Date.now() + 200)
         return Promise.resolve()
     }
-    return app
+    // Separate refreshes so they do not form an instantaneous quota burst.
+    const refresh = async () => {
+        vi.setSystemTime(Date.now() + 30_000)
+        await run(app.service.refresh({ source: 'remote' }))
+    }
+    return { ...app, refresh }
 }
 it('pins a selected PR revision and leaves later changes uncovered', async () => {
     const app = await githubWorkspace()
@@ -29,35 +34,27 @@ it('pins a selected PR revision and leaves later changes uncovered', async () =>
             emails: [...app.repository.emails, 'second@example.com'],
             trackingStart: '2026-10-05'
         })
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
+        await app.refresh()
+        const [pr] = await app.store.activities(app.repository.id, 'change-request')
         expect((await app.store.activity(pr.id))!.base).toBe('main')
+        expect((await app.store.activities()).some((item) => item.kind === 'review' && item.author === 'me')).toBe(true)
         expect(
-            (await journalState(app.store)).activities.some((item) => item.kind === 'review' && item.author === 'me')
-        ).toBe(true)
-        expect(
-            (await journalState(app.store)).activities.some(
+            (await app.store.activities()).some(
                 (item) => item.kind === 'commit' && item.author === 'second@example.com'
             )
         ).toBe(true)
-        await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
-        const draft = (await journalState(app.store)).drafts[0]
+        const draft = await app.store.createDraft('2026-10-05')
         await run(app.service.handle({ type: 'select', draftId: draft.id, activityId: pr.id, included: true }))
         const selectedRevision = (await app.store.draft(draft.id))!.selections[0].revision
         app.remote.patch = patch.replace('+new', '+later')
         app.remote.head = 'e'.repeat(40)
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
+        await app.refresh()
         expect((await app.store.activity(pr.id))!.revision).not.toBe(selectedRevision)
         await run(app.service.handle({ type: 'publish', draftId: draft.id }))
-        expect((await journalState(app.store)).coverage[0].revision).toBe(selectedRevision)
-        expect(coveredEntries(await journalState(app.store), (await app.store.activity(pr.id))!)).toEqual([])
-        expect(
-            inbox(await journalState(app.store), '2026-10-05').filter((item) => item.kind === 'change-request')
-        ).toHaveLength(1)
+        const published = await app.store.readWorkspace()
+        expect(published.coverage[0].revision).toBe(selectedRevision)
+        expect(coveredEntries(published, (await app.store.activity(pr.id))!)).toEqual([])
+        expect(inbox(published, '2026-10-05').filter((item) => item.kind === 'change-request')).toHaveLength(1)
     } finally {
         await app.close()
     }
@@ -71,26 +68,23 @@ it('retains published coverage after an equivalent PR rewrite', async () => {
             trackingStart: '2026-10-05'
         })
         await run(app.service.handle({ type: 'refresh', source: 'remote' }))
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
-        await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
-        const draft = (await journalState(app.store)).drafts[0]
+        const [pr] = await app.store.activities(app.repository.id, 'change-request')
+        const draft = await app.store.createDraft('2026-10-05')
         await run(app.service.handle({ type: 'select', draftId: draft.id, activityId: pr.id, included: true }))
         const selectedRevision = (await app.store.draft(draft.id))!.selections[0].revision
         await run(app.service.handle({ type: 'publish', draftId: draft.id }))
         app.remote.patch = patch.replace('1111111..2222222', '9999999..aaaaaaa').replace('@@ -1 +1 @@', '@@ -9 +9 @@')
         app.remote.head = 'f'.repeat(40)
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
+        await app.refresh()
         expect((await app.store.activity(pr.id))!.revision).toBe(selectedRevision)
-        expect(coveredEntries(await journalState(app.store), (await app.store.activity(pr.id))!)).toHaveLength(1)
+        expect(coveredEntries(await app.store.readWorkspace(), (await app.store.activity(pr.id))!)).toHaveLength(1)
         expect(fingerprint(patch.replace('+new', '+ new'))).not.toBe(fingerprint(patch))
     } finally {
         await app.close()
     }
 })
 it('does not infer whole-PR coverage from commits and suppresses a known integration duplicate', async () => {
-    const app = await githubWorkspace(workspace)
+    const app = await githubWorkspace()
     try {
         app.remote.merged = true
         {
@@ -100,19 +94,19 @@ it('does not infer whole-PR coverage from commits and suppresses a known integra
         // These are separate refreshes, not an instantaneous quota burst.
         vi.setSystemTime(new Date(Date.now() + 30000))
         await run(app.service.handle({ type: 'refresh' }))
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
-        const commit = (await journalState(app.store)).activities.find((item) => item.sha === 'd'.repeat(40))!
-        await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
+        const [pr] = await app.store.activities(app.repository.id, 'change-request')
+        const commit = (await app.store.activities()).find((item) => item.sha === 'd'.repeat(40))!
+        const draft = await app.store.createDraft('2026-10-05')
         await run(
             app.service.handle({
                 type: 'select',
-                draftId: (await journalState(app.store)).drafts[0].id,
+                draftId: draft.id,
                 activityId: commit.id,
                 included: true
             })
         )
-        await run(app.service.handle({ type: 'publish', draftId: (await journalState(app.store)).drafts[0].id }))
-        expect(coveredEntries(await journalState(app.store), (await app.store.activity(pr.id))!)).toEqual([])
+        await run(app.service.handle({ type: 'publish', draftId: draft.id }))
+        expect(coveredEntries(await app.store.readWorkspace(), (await app.store.activity(pr.id))!)).toEqual([])
         await app.store.applyAcquisitionBatch({
             activities: [
                 {
@@ -123,7 +117,7 @@ it('does not infer whole-PR coverage from commits and suppresses a known integra
                 }
             ]
         })
-        const items = inbox(await journalState(app.store), '2026-10-05')
+        const items = inbox(await backupState(app.store), '2026-10-05')
         expect(items.some((item) => item.id === 'integration')).toBe(false)
         expect(items.some((item) => item.kind === 'merged')).toBe(true)
     } finally {
@@ -139,8 +133,7 @@ it('resumes a verified partial Notion save without creating a second page and ma
             titleProperty: 'Reflection',
             dateProperty: 'Week'
         })
-        await run(app.service.handle({ type: 'newDraft', week: '2026-09-07' }))
-        const draft = (await journalState(app.store)).drafts[0]
+        const draft = await app.store.createDraft('2026-09-07')
         {
             draft.body = {
                 type: 'doc',
@@ -155,9 +148,9 @@ it('resumes a verified partial Notion save without creating a second page and ma
         await expect(run(app.service.handle({ type: 'publish', draftId: draft.id }))).rejects.toThrow(
             'Append connection lost'
         )
-        expect((await journalState(app.store)).saves[0].status).toBe('unknown')
-        expect((await journalState(app.store)).coverage).toEqual([])
-        await run(app.service.handle({ type: 'reconcile', saveId: (await journalState(app.store)).saves[0].id }))
+        expect((await app.store.publications())[0].status).toBe('unknown')
+        expect((await backupState(app.store)).coverage).toEqual([])
+        await run(app.service.handle({ type: 'reconcile', saveId: (await app.store.publications())[0].id }))
         expect(app.remote.pages).toHaveLength(1)
         expect(app.remote.pages[0].blocks).toHaveLength(120)
         const creation = app.remote.requests.find(
@@ -165,7 +158,7 @@ it('resumes a verified partial Notion save without creating a second page and ma
         )!
         expect(creation.body?.parent).toEqual({ data_source_id: 'source' })
         expect(creation.body?.properties).toHaveProperty('Week.date.start', '2026-09-07')
-        expect((await journalState(app.store)).saves[0].status).toBe('confirmed')
+        expect((await app.store.publications())[0].status).toBe('confirmed')
     } finally {
         await app.close()
     }
@@ -180,12 +173,10 @@ it('loads and caches remote authored commit diffs when the object is absent loca
         // These are separate refreshes, not an instantaneous quota burst.
         vi.setSystemTime(new Date(Date.now() + 30000))
         await run(app.service.handle({ type: 'refresh' }))
-        const commit = (await journalState(app.store)).activities.find((item) => item.sha === 'd'.repeat(40))!
+        const commit = (await app.store.activities()).find((item) => item.sha === 'd'.repeat(40))!
         const reply = await run(app.service.handle({ type: 'details', activityId: commit.id }))
         expect(reply.diff).toContain('+new')
-        expect((await journalState(app.store)).activities.find((item) => item.id === commit.id)?.files).toEqual([
-            { name: 'a.ts', status: 'modified' }
-        ])
+        expect((await app.store.activity(commit.id))?.files).toEqual([{ name: 'a.ts', status: 'modified' }])
         app.remote.github = false
         expect((await run(app.service.handle({ type: 'details', activityId: commit.id }))).diff).toContain('+new')
     } finally {
@@ -196,14 +187,9 @@ it('does not import newly discovered old PR work as fresh but detects later net 
     const app = await githubWorkspace()
     try {
         app.remote.authorDate = '2025-01-01T12:00:00Z'
-        {
-            app.repository.trackingStart = '2026-10-05'
-            await app.store.saveRepository(app.repository)
-        }
         const refresh = async () => {
-            vi.setSystemTime(new Date(Date.now() + 30000))
-            await run(app.service.refresh({ source: 'remote' }))
-            return journalState(app.store)
+            await app.refresh()
+            return backupState(app.store)
         }
         const initial = await refresh()
         const week = weekOf(new Date(), initial.settings)
@@ -222,15 +208,17 @@ it('does not import newly discovered old PR work as fresh but detects later net 
 it('keeps edits made after an uncertain save editable when the earlier captured entry is reconciled', async () => {
     const app = await journal()
     try {
-        await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
-        const draft = (await journalState(app.store)).drafts[0]
+        const draft = await app.store.createDraft('2026-10-05')
         app.remote.loseCreateResponse = true
         await expect(run(app.service.handle({ type: 'publish', draftId: draft.id }))).rejects.toThrow()
         await run(app.service.handle({ type: 'draft', draft: { ...draft, title: 'Further reflection' } }))
-        await run(app.service.handle({ type: 'reconcile', saveId: (await journalState(app.store)).saves[0].id }))
-        expect((await app.store.draft(draft.id))!.title).toBe('Further reflection')
-        expect((await app.store.draft(draft.id))!.publishedEntryId).toBe((await journalState(app.store)).entries[0].id)
-        expect((await journalState(app.store)).entries[0].title).not.toBe('Further reflection')
+        await run(app.service.handle({ type: 'reconcile', saveId: (await app.store.publications())[0].id }))
+        const reconciled = await app.store.readWorkspace()
+        expect(reconciled.drafts[0]).toMatchObject({
+            title: 'Further reflection',
+            publishedEntryId: reconciled.entries[0].id
+        })
+        expect(reconciled.entries[0].title).not.toBe('Further reflection')
         await run(
             app.service.handle({
                 type: 'draft',
@@ -239,7 +227,7 @@ it('keeps edits made after an uncertain save editable when the earlier captured 
         )
         await run(app.service.handle({ type: 'publish', draftId: draft.id }))
         expect(app.remote.pages).toHaveLength(1)
-        expect((await journalState(app.store)).entries[0].title).toBe('Further reflection, edited again')
+        expect((await app.store.readWorkspace()).entries[0].title).toBe('Further reflection, edited again')
     } finally {
         await app.close()
     }
@@ -249,14 +237,9 @@ it('conservatively surfaces changed references for old PRs whose patches cannot 
     try {
         app.remote.authorDate = '2025-01-01T12:00:00Z'
         app.remote.patch = 'Binary files a/image.png and b/image.png differ'
-        {
-            app.repository.trackingStart = '2026-10-05'
-            await app.store.saveRepository(app.repository)
-        }
         const refresh = async () => {
-            vi.setSystemTime(new Date(Date.now() + 30000))
-            await run(app.service.refresh({ source: 'remote' }))
-            return journalState(app.store)
+            await app.refresh()
+            return backupState(app.store)
         }
         const initial = await refresh()
         const week = weekOf(new Date(), initial.settings)
@@ -274,84 +257,54 @@ it('conservatively surfaces changed references for old PRs whose patches cannot 
 it('identifies an old cached patch after a failed refresh rather than presenting it as the new revision', async () => {
     const app = await githubWorkspace()
     try {
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
+        await app.refresh()
+        const [pr] = await app.store.activities(app.repository.id, 'change-request')
         await run(app.service.handle({ type: 'details', activityId: pr.id }))
         const cachedRevision = (await app.store.activity(pr.id))!.diffRevision
         app.remote.head = 'f'.repeat(40)
         app.remote.failDiff = true
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
+        await app.refresh()
         expect((await app.store.activity(pr.id))!.revision).toBeUndefined()
         expect((await app.store.activity(pr.id))!.diffRevision).toBe(cachedRevision)
-        expect((await journalState(app.store)).diffs[pr.id]).toContain('+new')
+        expect(await app.store.patch(pr.id)).toContain('+new')
         await expect(run(app.service.handle({ type: 'details', activityId: pr.id }))).rejects.toThrow('unavailable')
-        expect(coveredEntries(await journalState(app.store), (await app.store.activity(pr.id))!)).toEqual([])
+        expect(coveredEntries(await app.store.readWorkspace(), (await app.store.activity(pr.id))!)).toEqual([])
     } finally {
         await app.close()
     }
 })
-it('compares the final integration patch separately from the covered pre-merge PR snapshot', async () => {
-    const app = await githubWorkspace()
-    try {
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
-        await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
-        await run(
-            app.service.handle({
-                type: 'select',
-                draftId: (await journalState(app.store)).drafts[0].id,
-                activityId: pr.id,
-                included: true
-            })
-        )
-        await run(app.service.handle({ type: 'publish', draftId: (await journalState(app.store)).drafts[0].id }))
-        app.remote.merged = true
-        app.remote.finalPatch = patch.replace('+new', '+resolved during integration')
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
-        expect(coveredEntries(await journalState(app.store), (await app.store.activity(pr.id))!)).toEqual([])
-        expect((await app.store.activity(pr.id))!.head).toBe('c'.repeat(40))
-        expect((await journalState(app.store)).diffs[pr.id]).toContain('+resolved during integration')
-        expect((await journalState(app.store)).activities.some((item) => item.kind === 'merged')).toBe(true)
-    } finally {
-        await app.close()
+it.each([
+    {
+        merge: 'two-parent merge',
+        parents: ['b'.repeat(40), 'a'.repeat(40)],
+        finalPatch: patch.replace('+new', '+resolved during integration'),
+        expectedPatch: patch.replace('+new', '+resolved during integration')
+    },
+    {
+        merge: 'linear merge with an unproven range',
+        parents: ['b'.repeat(40)],
+        finalPatch: patch.replace('+new', '+last rebased commit only'),
+        expectedPatch: patch
     }
-})
-it('retains the whole PR patch and uncertain coverage for an unproven linear merge range', async () => {
+])('distinguishes the published revision from a $merge', async ({ parents, finalPatch, expectedPatch }) => {
     const app = await githubWorkspace()
     try {
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
-        const pr = (await journalState(app.store)).activities.find((item) => item.kind === 'change-request')!
-        await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
-        await run(
-            app.service.handle({
-                type: 'select',
-                draftId: (await journalState(app.store)).drafts[0].id,
-                activityId: pr.id,
-                included: true
-            })
-        )
-        await run(app.service.handle({ type: 'publish', draftId: (await journalState(app.store)).drafts[0].id }))
+        await app.refresh()
+        const [pr] = await app.store.activities(app.repository.id, 'change-request')
+        const draft = await app.store.createDraft('2026-10-05')
+        await run(app.service.handle({ type: 'select', draftId: draft.id, activityId: pr.id, included: true }))
+        await run(app.service.handle({ type: 'publish', draftId: draft.id }))
         app.remote.merged = true
-        app.remote.mergeParents = ['b'.repeat(40)]
-        app.remote.finalPatch = patch.replace('+new', '+last rebased commit only')
-        // These are separate refreshes, not an instantaneous quota burst.
-        vi.setSystemTime(new Date(Date.now() + 30000))
-        await run(app.service.handle({ type: 'refresh', source: 'remote' }))
-        await run(app.service.handle({ type: 'details', activityId: pr.id }))
-        expect((await journalState(app.store)).diffs[pr.id]).toBe(patch)
-        expect((await app.store.activity(pr.id))!.fingerprint).toBeUndefined()
-        expect((await app.store.activity(pr.id))!.head).toBe('c'.repeat(40))
-        expect(coveredEntries(await journalState(app.store), (await app.store.activity(pr.id))!)).toEqual([])
+        app.remote.mergeParents = parents
+        app.remote.finalPatch = finalPatch
+        await app.refresh()
+        if (parents.length === 1) await run(app.service.handle({ type: 'details', activityId: pr.id }))
+        const merged = (await app.store.activity(pr.id))!
+        expect(merged.head).toBe('c'.repeat(40))
+        expect(await app.store.patch(pr.id)).toBe(expectedPatch)
+        if (parents.length === 1) expect(merged.fingerprint).toBeUndefined()
+        expect(coveredEntries(await app.store.readWorkspace(), merged)).toEqual([])
+        expect(await app.store.activities(app.repository.id, 'merged')).toHaveLength(1)
     } finally {
         await app.close()
     }

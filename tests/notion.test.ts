@@ -1,4 +1,4 @@
-import { journalState } from './database-fixtures'
+import { backupState } from './database-fixtures'
 import { run, notionClient, transportClient } from './effect-fixtures'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { http as route } from 'msw'
@@ -232,16 +232,15 @@ it('refreshes only app-published entries even after the destination changes', as
         })
         await run(app.service.handle({ type: 'refresh', source: 'notion' }))
         expect(app.remote.requests).toEqual([])
-        expect((await journalState(app.store)).entries).toEqual([])
-        await run(app.service.handle({ type: 'newDraft', week: '2026-10-05' }))
-        await run(app.service.handle({ type: 'publish', draftId: (await journalState(app.store)).drafts[0].id }))
+        expect((await backupState(app.store)).entries).toEqual([])
+        const draft = await app.store.createDraft('2026-10-05')
+        await run(app.service.handle({ type: 'publish', draftId: draft.id }))
         const published = app.remote.pages[1]
         published.properties = { title: { title: [{ text: { content: 'Updated in Notion' } }] } }
         app.remote.requests.length = 0
         await app.store.setDestination(undefined)
         await run(app.service.handle({ type: 'refresh', source: 'notion' }))
-        expect((await journalState(app.store)).entries.map((entry) => entry.id)).toEqual([published.id])
-        expect((await journalState(app.store)).entries[0].title).toBe('Updated in Notion')
+        expect((await backupState(app.store)).entries).toMatchObject([{ id: published.id, title: 'Updated in Notion' }])
         expect(app.remote.requests.map((request) => request.url)).toEqual([
             `https://api.notion.com/v1/pages/${published.id}`,
             `https://api.notion.com/v1/blocks/${published.id}/children?page_size=100`
