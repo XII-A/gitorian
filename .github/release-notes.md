@@ -1,22 +1,22 @@
 ## New
 
-- Filter activity by several projects at once in the Weekly Hub and Workspace.
+- The redesigned workspace settings show which tabs have unsaved changes.
+- Review skipped folders separately after a repository import.
 
 ## Updates
 
-- The Workspace now uses the same weekly filters as the Weekly Hub and removes the separate Browse branch history dialog.
-- Pull request timelines make the selected week easier to spot.
-- The update notification makes clear that Gitorian saves your draft before restarting.
-- The Gitorian website previews the Weekly Hub against a backdrop that changes with your local time.
+- Click anywhere on a repository row or press Space to select it, then follow import progress in Settings.
+- Connections shows **Connect** for your first GitHub or GitLab account and **+ Add account** for additional accounts.
 
 ## Fixes
 
-- Inspect more pull request commits in Gitorian, including commits from other weeks and contributors.
+- Gitorian saves an earlier history start date even when fetching activity is paused.
+- The Weekly Hub keeps your place when you open and close activity details.
 
 ## Supported machines and installation
 
 Windows 10 or 11, 64-bit Intel or AMD (x64).
 
-Download and run `gitorian-0.1.16-windows-x64-setup.exe` from **Assets** below to install Gitorian.
+Download and run `gitorian-0.1.17-windows-x64-setup.exe` from **Assets** below to install Gitorian.
 
-See the [installation details](https://github.com/XII-A/gitorian#downloads) for unsigned installer warnings and checksums.
+See the [installation details](https://github.com/XII-A/gitorian#downloads) for unsigned installer warnings.
