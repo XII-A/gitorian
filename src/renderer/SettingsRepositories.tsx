@@ -362,6 +362,7 @@ export function SettingsRepositories({
                     ) : (
                         <div role="status">
                             <EmptyState
+                                className="settings-empty"
                                 title="No matching repositories"
                                 description="Try another name or folder path."
                                 icon={<SearchX size={22} aria-hidden="true" />}

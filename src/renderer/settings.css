@@ -152,6 +152,7 @@
 .settings-heading p,
 .settings-copy p,
 .settings .settings-backup-note {
+    margin: 0;
     color: var(--text-secondary);
     font-size: var(--text-sm);
     line-height: var(--leading-body);
@@ -205,19 +206,17 @@
     display: flex;
     flex-direction: column;
 }
+.settings-repository-tools + [role='status'] {
+    display: flex;
+    flex: 1;
+}
 .settings .settings-empty {
     flex: 1;
     justify-content: center;
     margin-block-start: 0;
     padding: var(--space-6) 0;
 }
-.settings .settings-page .settings-empty h3,
-.settings .settings-page [role='status'] h3 {
-    margin-top: var(--space-4);
-}
-.settings .settings-empty p,
-.settings .settings-page [role='status'] p {
-    margin: var(--space-2) auto 0;
+.settings .settings-empty p {
     max-width: 22rem;
 }
 
@@ -245,7 +244,6 @@
     overflow-wrap: anywhere;
 }
 .settings-group .settings-copy p {
-    margin: 0;
     font-size: var(--text-xs);
 }
 .settings-repositories-heading {
@@ -316,7 +314,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
     .settings-repository-trigger:hover,
-    .repository-import-row:has(label:hover) {
+    .repository-import-row:hover:has([role='checkbox']:enabled) {
         background: var(--surface-muted);
     }
 }
@@ -415,6 +413,14 @@
 .repository-import-viewport > * + * {
     margin-block-start: var(--space-4);
 }
+.repository-import-viewport:has(.repository-import-empty) {
+    display: grid;
+    grid-template: auto 1fr / minmax(0, 1fr);
+}
+.repository-import-viewport .repository-import-empty {
+    justify-content: center;
+    padding-block: var(--space-4);
+}
 .repository-import-toolbar {
     display: grid;
     grid-template-columns: fit-content(55%) minmax(0, 1fr);
@@ -467,9 +473,22 @@
 }
 .repository-import-all,
 .repository-import-row {
+    position: relative;
     justify-content: space-between;
     padding: var(--space-1) var(--space-4) var(--space-1) var(--space-1);
     overflow-wrap: anywhere;
+}
+/* Extend the native label hit area over the row, keeping the checkbox itself on top. */
+.repository-import-list label::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+.repository-import-list [role='checkbox'] {
+    z-index: 1;
+}
+:is(.repository-import-row, .repository-import-all):has([role='checkbox']:disabled) label {
+    cursor: default;
 }
 .repository-import-row > :first-child {
     flex: 1;
@@ -583,7 +602,13 @@
         margin-block-start: var(--space-2);
     }
     .repository-import-viewport .repository-import-empty {
-        padding-block: var(--space-3);
+        padding: 0;
+    }
+    .repository-import-empty h3 {
+        margin-block-start: var(--space-2);
+    }
+    .repository-import-empty p {
+        max-width: none;
     }
     .repository-import-all,
     .repository-import-row {
@@ -659,11 +684,10 @@
 .settings-section-heading {
     justify-content: space-between;
 }
-.settings h3,
-.settings p {
+.settings-heading > h3,
+.settings-page-heading > h3,
+.settings-section-heading > h3 {
     margin: 0;
-}
-.settings h3 {
     font-size: var(--text-base);
     font-weight: 500;
     letter-spacing: var(--tracking-body);
@@ -675,6 +699,7 @@
     gap: var(--space-4);
 }
 .settings-hint {
+    margin: 0;
     color: var(--text-secondary);
     font-size: var(--text-xs);
     line-height: var(--leading-body);
@@ -957,6 +982,42 @@
 @media (max-height: 480px) {
     .settings {
         height: 90dvh;
+    }
+    .settings-repositories-heading > h3 {
+        display: none;
+    }
+    .settings-page:has(> .settings-repository-tools) {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-content: start;
+        column-gap: var(--space-3);
+    }
+    .settings-repositories-heading .settings-import-button {
+        min-height: var(--control-height-md);
+    }
+    .settings-repository-tools {
+        margin-block-start: 0;
+    }
+    .settings-repository-tools + * {
+        grid-column: 1 / -1;
+        margin-block-start: var(--space-3);
+    }
+    .settings .settings-empty {
+        display: grid;
+        grid-template-columns: var(--space-12) minmax(0, max-content);
+        gap: var(--space-2) var(--space-3);
+        padding: 0;
+        text-align: start;
+    }
+    .settings-empty > :has(> .settings-import-button) {
+        grid-column: 1 / -1;
+        margin-block-start: 0;
+    }
+    .settings .settings-empty h3 {
+        margin: 0;
+    }
+    .settings .settings-empty p {
+        margin: var(--space-1) 0 0;
     }
     .settings > [data-arc-dialog-header],
     .settings-footer {

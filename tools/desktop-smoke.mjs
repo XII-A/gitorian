@@ -55,6 +55,28 @@ for (const name of process.env.INSPECTOR_TABS_ONLY === '1' ? [] : ['first-projec
     }
 }
 const pause = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds))
+async function checkImportSelection(until) {
+    const review = document.querySelector('.repository-import-review')
+    const search = review.querySelector('input[type="search"]')
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    setValue.call(search, 'no-matching-checkout')
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await until(() => review.querySelector('h3'), 'the empty repository search')
+    const heading = review.querySelector('h3').getBoundingClientRect()
+    const description = review.querySelector('p').getBoundingClientRect()
+    const offset = heading.left - description.left + (heading.width - description.width) / 2
+    if (Math.abs(offset) > 1 || description.top - heading.bottom < 4)
+        throw new Error('The empty search description must be centered below its heading')
+    review.querySelector('[aria-label="Clear search"]').click()
+    await until(() => review.querySelector('.repository-import-row'), 'clearing the repository search')
+    const row = review.querySelector('.repository-import-row')
+    const checkbox = row.querySelector('[role="checkbox"]')
+    const bounds = row.getBoundingClientRect()
+    document.elementFromPoint(bounds.right - 12, bounds.top + bounds.height / 2).click()
+    await until(() => checkbox.getAttribute('aria-checked') === 'false', 'clicking the end of an import row')
+    checkbox.click()
+    await until(() => checkbox.getAttribute('aria-checked') === 'true', 'reselecting a repository by checkbox')
+}
 const tabEvidence = process.env.GITORIAN_VERIFY_OUTPUT
 const tabObservations = []
 async function checkInspectorTabs(window, surface) {
@@ -227,6 +249,7 @@ app.on('browser-window-created', (_, window) => {
                 const importLabelVisible = settingsDialog.querySelector('[role="heading"],h2')?.textContent.includes('Import repositories') &&
                     settingsDialog.querySelector('.repository-import-row') && document.querySelectorAll('[role="dialog"]').length===1
                 if ((await window.journal.invoke({type:'state'})).state.repositories.length) throw new Error('Scan imported repositories before confirmation')
+                await (${checkImportSelection})(until)
                 Array.from(document.querySelectorAll('.repository-import-footer button')).find(button=>button.textContent==='Import 2 repositories').click()
                 for (let attempt=0;attempt<30;attempt++) {
                     await new Promise(resolve => setTimeout(resolve,100))
