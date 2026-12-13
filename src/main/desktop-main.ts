@@ -835,6 +835,7 @@ void app
                         )
                         if (result.filePath) {
                             yield* native(async () => writeFile(result.filePath, await store.export(), 'utf8'))
+                            return yield* service.reply({ message: 'Backup exported.' })
                         }
                         break
                     }

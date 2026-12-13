@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import type { RepositoryImportProgress, State } from '../shared/model'
+import type { State } from '../shared/model'
 import { motionTokens } from './components/arc/motion-tokens'
 
 function ProgressNumber({ value }: { value: number | string }) {
@@ -24,26 +24,21 @@ function ProgressNumber({ value }: { value: number | string }) {
 }
 
 export function ImportProgressLabel({
-    progress,
+    compact,
     activeImport
 }: {
-    progress?: RepositoryImportProgress
+    compact: boolean
     activeImport?: State['repositoryImport']
 }) {
-    const processing = progress?.stage === 'processing' ? progress : !progress ? activeImport : undefined
     return (
         <span aria-live="polite" aria-atomic="true">
-            {processing ? (
+            {activeImport ? (
                 <>
-                    Processing repositories <ProgressNumber value={processing.completed} />/
-                    <ProgressNumber value={processing.total || '…'} />
+                    Importing <ProgressNumber value={activeImport.completed} />/
+                    <ProgressNumber value={activeImport.total || '…'} />
                 </>
-            ) : progress?.stage === 'discovering' ? (
-                <>
-                    Finding repositories… <ProgressNumber value={progress.found} /> found
-                </>
-            ) : progress?.stage === 'selecting' ? (
-                'Waiting for folder selection…'
+            ) : compact ? (
+                'Add repositories'
             ) : (
                 'Add repositories from folder'
             )}

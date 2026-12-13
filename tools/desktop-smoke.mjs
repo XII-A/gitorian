@@ -220,7 +220,7 @@ app.on('browser-window-created', (_, window) => {
                 const settingsScrollArea = !!document.querySelector('.settings-scroll [role="region"][aria-label="Settings content"]')
                 Array.from(document.querySelectorAll('.settings button')).find(button => button.textContent.includes('Add repositories from folder')).click()
                 await new Promise(resolve=>setTimeout(resolve,300))
-                const importWaitsForSelection=document.querySelector('.settings').textContent.includes('Waiting for folder selection')
+                const importWaitsForSelection=!!document.querySelector('.settings') && !!document.querySelector('.repository-import-dialog')?.textContent.includes('Waiting for folder selection')
                 const importLabelVisible=!!document.querySelector('.repository-import-wait') && getComputedStyle(document.querySelector('.repository-import-wait')).visibility==='visible'
                 for (let attempt=0;attempt<30&&!document.querySelector('.repository-import-row');attempt++) await new Promise(resolve=>setTimeout(resolve,100))
                 if ((await window.journal.invoke({type:'state'})).state.repositories.length) throw new Error('Scan imported repositories before confirmation')
@@ -231,21 +231,29 @@ app.on('browser-window-created', (_, window) => {
                 }
                 const after=(await window.journal.invoke({type:'state'})).state
                 const folderAddsRepositories = after.repositories.length===2 && after.repositories.every(repo=>repo.branches.includes('feature'))
-                for (let attempt=0;attempt<20;attempt++) {
-                    if (document.querySelectorAll('.settings-repositories article').length===2) break
-                    await new Promise(resolve=>setTimeout(resolve,100))
-                }
+                await until(() => !document.querySelector('.repository-import-review') && document.querySelectorAll('.settings-repositories li').length===2, 'return to both imported repositories')
+                await new Promise(requestAnimationFrame)
                 const verticalSettingsTabs = document.querySelector('.settings [role="tablist"]').getAttribute('aria-orientation')==='vertical'
-                const allRepositoryCardsClosed = Array.from(document.querySelectorAll('.settings-repositories article')).every(card=>card.dataset.expanded!=='true')
+                const repositoryFieldsDeferred = !document.querySelector('.settings-repository-fields')
                 const folderImportProgress = importProgress.some(update=>update.stage==='selecting') && importProgress.some(update=>update.stage==='discovering') && importProgress.some(update=>update.stage==='processing'&&update.completed===2&&update.total===2)
                 unsubscribeImport()
-                const repositoryCards = Array.from(document.querySelectorAll('.settings-repositories article'))
-                const repositoryCardPaths = repositoryCards.length===2 && repositoryCards.every((card,index)=>card.querySelector('button').textContent.includes(after.repositories[index].path))
-                repositoryCards[0].querySelector('button').click()
-                repositoryCards[1].querySelector('button').click()
-                await new Promise(resolve=>setTimeout(resolve,100))
-                const repositoriesExpandIndependently = repositoryCards.every(card=>card.dataset.expanded==='true')
-                const repositoryTrackingSwitch = !!document.querySelector('.settings [role="switch"][aria-label="Track this repository"]') && !document.querySelector('.settings textarea')
+                const repositoryCards = Array.from(document.querySelectorAll('.settings-repositories li'))
+                const repositoryCardPaths = repositoryCards.length===2 && repositoryCards.every((card,index)=>document.getElementById(card.querySelector('button').getAttribute('aria-describedby'))?.textContent===after.repositories[index].path)
+                const firstRow=repositoryCards[0].querySelector('button')
+                firstRow.click()
+                await until(() => document.querySelector('.settings-repository-detail [role="switch"]:enabled'), 'the repository detail view')
+                const tracking = document.querySelector('.settings-repository-detail [role="switch"]')
+                const repositoryTrackingSwitch = !!tracking && !document.querySelector('.settings textarea')
+                tracking.focus()
+                if (document.activeElement!==tracking) throw new Error('The tracking switch did not receive focus')
+                tracking.click()
+                await until(() => tracking.getAttribute('aria-checked')==='false', 'staged tracking change')
+                const trackingKeepsFocus = document.activeElement===tracking && tracking.isConnected
+                tracking.click()
+                await until(() => tracking.getAttribute('aria-checked')==='true', 'tracking change reversed in place')
+                document.querySelector('.settings-back').click()
+                await until(() => document.activeElement?.classList.contains('settings-repository-trigger'), 'focus to return to the repository')
+                const repositoryFocusRestored = document.activeElement.textContent === firstRow.textContent
                 const selectTab = label => Array.from(document.querySelectorAll('.settings [role="tab"]')).find(tab=>tab.textContent===label).dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))
                 selectTab('Connections')
                 await new Promise(resolve=>setTimeout(resolve,100))
@@ -259,7 +267,12 @@ app.on('browser-window-created', (_, window) => {
                 const previousRefresh = Number(refreshField.getAttribute('aria-valuenow'))
                 document.querySelector('[aria-label="Increase Refresh interval"]').click()
                 await new Promise(resolve=>setTimeout(resolve,100))
-                const refreshNumberField = Number(refreshField.getAttribute('aria-valuenow'))===previousRefresh+1 && refreshField.getAttribute('aria-valuemin')==='0' && refreshField.getAttribute('aria-valuemax')==='1440'
+                const refreshNumberField = Number(refreshField.getAttribute('aria-valuenow'))===previousRefresh+1 && refreshField.getAttribute('aria-valuemin')==='1' && refreshField.getAttribute('aria-valuemax')==='1440'
+                const refreshSwitch = document.querySelector('.settings [role="tabpanel"][data-state="active"] [role="switch"]')
+                refreshSwitch.click()
+                await until(() => refreshSwitch.getAttribute('aria-checked')==='false', 'background refresh off')
+                refreshSwitch.click()
+                await until(() => Number(document.querySelector('.settings [role="spinbutton"]').getAttribute('aria-valuenow'))===previousRefresh+1, 'previous interval restored')
                 document.querySelector('.settings [aria-label="Close dialog"]').click()
                 await until(() => document.querySelector('[role="alertdialog"]') && document.activeElement.textContent === 'Keep editing', 'discard confirmation with Keep editing focused')
                 const confirmation=document.querySelector('[role="alertdialog"]')
@@ -302,15 +315,15 @@ app.on('browser-window-created', (_, window) => {
                 template.focus()
                 document.execCommand('insertHTML',false,'<h2>What changed</h2><p>Template reflection.</p>')
                 template.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}))
-                await new Promise(resolve=>setTimeout(resolve,50))
-                Array.from(document.querySelectorAll('.settings-footer button')).find(button=>button.textContent==='Save settings').click()
+                await until(() => document.querySelector('.settings-footer button')?.textContent==='Save settings', 'pending template edits')
+                document.querySelector('.settings-footer button').click()
                 for (let attempt=0;attempt<20;attempt++) {
                     await new Promise(resolve=>setTimeout(resolve,100))
                     if (!document.querySelector('.settings')) break
                 }
                 const saved=(await window.journal.invoke({type:'state'})).state
                 const templateSaved = JSON.stringify(saved.settings.template).includes('Template reflection.') && saved.settings.template.content.some(node=>node.type==='heading'&&node.attrs.level===2)
-                return {settingsScrollArea,folderAddsRepositories,verticalSettingsTabs,repositoryTrackingSwitch,repositoryCardPaths,repositoriesExpandIndependently,allRepositoryCardsClosed,folderImportProgress,importWaitsForSelection,importLabelVisible,noDisconnectedAction,refreshNumberField,timezoneSelect,timezoneUsesOwnScrollArea,timezoneMotionOwnsAnimation,timezoneKeepsPaneSize,arcTemplateEditor,templateSaved,templateTitleHasNoFormattingHint,unsavedCloseGuard,keepEditingPreservesChanges,unsavedEscapeGuard,discardDoesNotSave,cleanSettingsClose}
+                return {settingsScrollArea,folderAddsRepositories,verticalSettingsTabs,repositoryTrackingSwitch,trackingKeepsFocus,repositoryCardPaths,repositoryFocusRestored,repositoryFieldsDeferred,folderImportProgress,importWaitsForSelection,importLabelVisible,noDisconnectedAction,refreshNumberField,timezoneSelect,timezoneUsesOwnScrollArea,timezoneMotionOwnsAnimation,timezoneKeepsPaneSize,arcTemplateEditor,templateSaved,templateTitleHasNoFormattingHint,unsavedCloseGuard,keepEditingPreservesChanges,unsavedEscapeGuard,discardDoesNotSave,cleanSettingsClose}
             })()`)
             dialog.showOpenDialog = originalFolderPicker
             const result = await window.webContents.executeJavaScript(`(async () => {

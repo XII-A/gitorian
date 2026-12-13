@@ -3,11 +3,11 @@ import type { Repository } from '../shared/model'
 export const allProjects = { value: '', label: 'All projects' }
 
 /** Qualify equal display names with the shortest unique location suffix, nearest directory first. */
-export function projectOptions(repositories: Repository[]) {
-    const active = repositories.filter((repo) => !repo.removed)
+export function projectOptions(repositories: Repository[], { includeStopped = false } = {}) {
+    const options = includeStopped ? repositories : repositories.filter((repo) => !repo.removed)
     const groups = new Map<string, Repository[]>()
     const nameOf = (repo: Repository) => repo.name.trim() || 'Unnamed repository'
-    for (const repo of active) {
+    for (const repo of options) {
         const name = nameOf(repo)
         const group = groups.get(name)
         if (group) group.push(repo)
@@ -27,7 +27,7 @@ export function projectOptions(repositories: Repository[]) {
             qualifiers.set(repo.id, suffixes[i].find((part) => counts.get(part) === 1) ?? repo.id)
         )
     }
-    return active.map((repo) => {
+    return options.map((repo) => {
         const name = nameOf(repo)
         const qualifier = qualifiers.get(repo.id)
         const path = repo.path.trim() || repo.remote.trim() || repo.id

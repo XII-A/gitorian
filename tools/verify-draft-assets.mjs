@@ -271,7 +271,7 @@ try {
     await tab('Repositories')
     await button('Add repositories from folder')
     await button('Import 1 repository')
-    await button('Save settings')
+    await button('Done')
     await wait(`!document.querySelector('.settings')`)
     await click('[aria-label="Refresh activity"]')
     await wait(
@@ -310,9 +310,7 @@ try {
     await click('[aria-label="Open settings"]')
     await tab('Backup')
     await button('Export backup')
-    await wait(
-        `Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Export backup' && !b.disabled)`
-    )
+    await wait(`document.querySelector('.journal-notifications')?.textContent.includes('Backup exported.')`)
     assert(
         existsSync(backup) && readFileSync(backup, 'utf8').includes(writing),
         'Exported backup contains the disposable writing'
@@ -328,7 +326,7 @@ try {
         'Backup import restores writing and repository tracking'
     )
     await screenshot('05-backup-restored')
-    await button('Save settings')
+    await button('Done')
     await stop()
     const db = new DatabaseSync(join(profile, 'journal.sqlite'), { readOnly: true })
     const persisted = db

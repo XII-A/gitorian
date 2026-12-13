@@ -40,3 +40,14 @@ it('distinguishes worktrees, the reset choice and unnamed repositories in the pi
     expect(choices.some((choice) => choice.name === 'paused-migration')).toBe(false)
     expect(choices.find((choice) => choice.name === 'offline-archive')).toBeDefined()
 })
+it('can qualify names across tracked and stopped repositories in settings', () => {
+    const repos = [
+        hubRepository(0, { name: 'api', path: 'C:/work/production/api' }),
+        hubRepository(1, { name: 'api', path: 'C:/work/staging/api', removed: true })
+    ]
+    expect(projectOptions(repos).map((option) => option.label)).toEqual(['api'])
+    expect(projectOptions(repos, { includeStopped: true }).map((option) => option.label)).toEqual([
+        'production / api',
+        'staging / api'
+    ])
+})

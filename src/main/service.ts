@@ -296,9 +296,15 @@ function makeJournal() {
                     )
                     const messages = [`Added ${added} ${added === 1 ? 'repository' : 'repositories'}.`]
                     if (!discovered.paths.length) messages[0] = 'No Git repositories found in this folder.'
-                    if (restored) messages.push(`Resumed tracking ${restored}.`)
+                    if (restored)
+                        messages.push(
+                            `Resumed tracking for ${restored} ${restored === 1 ? 'repository' : 'repositories'}.`
+                        )
                     if (existing) messages.push(`${existing} already tracked.`)
-                    if (skipped) messages.push(`${skipped} unreadable or invalid folders skipped.`)
+                    if (skipped)
+                        messages.push(
+                            `Skipped ${skipped} unreadable or invalid ${skipped === 1 ? 'folder' : 'folders'}.`
+                        )
                     if (importStopped || importsSuspended())
                         messages.push('Import stopped. Add the folder again to continue.')
                     yield* local(() =>
