@@ -7,8 +7,7 @@ import {
     FolderSearch,
     GitBranch,
     RefreshCw,
-    SearchX,
-    History
+    SearchX
 } from 'lucide-react'
 import { ProviderLogo } from './ProviderIdentity'
 import { projectOptions } from './project-options'
@@ -93,6 +92,13 @@ function RepositoryFields({
     const provider = providerRemote(repository.remote)?.provider
     const remoteChanged = repository.remote !== saved.remote
     const branches = [...new Set([repository.base, ...repository.branches, ...saved.branches])].filter(Boolean)
+    const earlier = repository.trackingStart < saved.trackingStart
+    const historyHint =
+        repository.removed || saved.removed
+            ? 'Resume tracking to fetch activity.'
+            : repository.trackingStart > saved.trackingStart
+              ? 'Save settings before fetching from a later date.'
+              : undefined
     const fetching = busy === `backfill:${repository.id}`
     const locating = busy === `locate:${repository.id}`
     return (
@@ -137,13 +143,28 @@ function RepositoryFields({
                     </Button>
                 </div>
             </div>
+            <div className="settings-history">
+                <div className="settings-history-controls">
+                    <DatePicker
+                        label="History starts"
+                        value={dateValue(repository.trackingStart)}
+                        disabled={fetching}
+                        showToday
+                        onChange={(date) => date && edit(saved, { trackingStart: dateKey(date) })}
+                    />
+                    <Button
+                        variant="secondary"
+                        loading={fetching}
+                        disabled={(!!busy && !fetching) || !!historyHint}
+                        onClick={() => fetchHistory(repository)}
+                    >
+                        <RefreshCw size={15} aria-hidden="true" />
+                        {earlier ? 'Save date & fetch' : 'Fetch activity'}
+                    </Button>
+                </div>
+                {historyHint && <p className="settings-hint">{historyHint}</p>}
+            </div>
             <div className="settings-field-grid">
-                <DatePicker
-                    label="History starts"
-                    value={dateValue(repository.trackingStart)}
-                    showToday
-                    onChange={(date) => date && edit(saved, { trackingStart: dateKey(date) })}
-                />
                 <Select
                     label="Comparison base"
                     value={repository.base}
@@ -151,18 +172,18 @@ function RepositoryFields({
                     options={branches.map((value) => ({ value, label: value }))}
                     onValueChange={(base) => edit(saved, { base })}
                 />
+                <Select
+                    label="Remote"
+                    value={repository.remote || '__local__'}
+                    options={[
+                        { value: '__local__', label: 'Local only' },
+                        ...[...new Set([...remotes, repository.remote])]
+                            .filter(Boolean)
+                            .map((value) => ({ value, label: value }))
+                    ]}
+                    onValueChange={(remote) => edit(saved, { remote: remote === '__local__' ? '' : remote })}
+                />
             </div>
-            <Select
-                label="Remote"
-                value={repository.remote || '__local__'}
-                options={[
-                    { value: '__local__', label: 'Local only' },
-                    ...[...new Set([...remotes, repository.remote])]
-                        .filter(Boolean)
-                        .map((value) => ({ value, label: value }))
-                ]}
-                onValueChange={(remote) => edit(saved, { remote: remote === '__local__' ? '' : remote })}
-            />
             {provider && (
                 <Select
                     label="Account"
@@ -192,23 +213,6 @@ function RepositoryFields({
                 onValueChange={(emails) => edit(saved, { emails })}
                 description="Press Enter or comma to add each email."
             />
-
-            <div className="settings-repository-actions">
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={
-                        (!!busy && !fetching) ||
-                        repository.removed ||
-                        saved.removed ||
-                        repository.trackingStart > saved.trackingStart
-                    }
-                    loading={fetching}
-                    onClick={() => fetchHistory(repository)}
-                >
-                    <RefreshCw size={14} aria-hidden="true" /> Fetch activity from this date
-                </Button>
-            </div>
         </div>
     )
 }
@@ -232,7 +236,7 @@ export function SettingsRepositories({
     accounts: State['accounts']
     remotes: Record<string, string[]>
     importButton: ReactNode
-    reviewSkipped?: () => void
+    reviewSkipped?: ReactNode
     search: string
     onSearch: (search: string) => void
     selection?: string
@@ -337,12 +341,7 @@ export function SettingsRepositories({
                             value={search}
                             onValueChange={onSearch}
                         />
-                        {reviewSkipped && (
-                            <Button variant="ghost" size="sm" onClick={reviewSkipped}>
-                                <History size={15} aria-hidden="true" />
-                                Skipped folders
-                            </Button>
-                        )}
+                        {reviewSkipped}
                     </div>
                     {matching.length ? (
                         <div className="settings-repositories">
@@ -379,11 +378,7 @@ export function SettingsRepositories({
                         icon={<FolderGit2 size={24} strokeWidth={1.65} aria-hidden="true" />}
                         action={importButton}
                     />
-                    {reviewSkipped && (
-                        <Button variant="ghost" onClick={reviewSkipped}>
-                            Review skipped folders
-                        </Button>
-                    )}
+                    {reviewSkipped}
                 </>
             )}
         </>

@@ -10,20 +10,29 @@
     flex-direction: column;
     border-radius: var(--radius-panel);
 }
-/* Lift the dialogs together on short desktops to clear the app's notification stack. */
-@media (min-height: 481px) {
-    .settings,
-    .repository-import-dialog,
-    .import-details-dialog {
-        bottom: clamp(0px, 840px - 100dvh, 10dvh);
-    }
-}
 .settings > [data-arc-dialog-body] {
     padding: 0;
     min-height: 0;
     flex: 1;
     display: flex;
     flex-direction: column;
+}
+.settings-pages {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+}
+.settings-main,
+.repository-import-review {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+.settings-main[inert] {
+    visibility: hidden;
 }
 .settings > [data-arc-dialog-header] {
     padding: var(--space-4) var(--space-6);
@@ -83,7 +92,6 @@
 .settings-heading,
 .settings-repository-tools,
 .settings-switch-row,
-.settings-repository-actions,
 .settings-template-header {
     display: flex;
     align-items: center;
@@ -254,7 +262,7 @@
 }
 .settings-repositories ul {
     margin-block: 0;
-    padding-inline: var(--space-2);
+    overflow: clip;
 }
 .settings-repositories h4 {
     color: var(--text-secondary);
@@ -287,16 +295,24 @@
     gap: var(--space-3);
     align-items: center;
     width: 100%;
-    padding: var(--space-3) var(--space-2);
-    margin-block: var(--space-1);
+    padding: var(--space-4);
+    --focus-outline-offset: -3px;
     font: inherit;
     text-align: start;
     background: transparent;
     border: 0;
-    border-radius: var(--radius-inset);
+    border-radius: 0;
     color: var(--text-secondary);
     cursor: pointer;
-    transition: background-color var(--duration-fast) var(--ease-standard);
+    transition: background-color var(--duration-instant) var(--ease-standard);
+}
+.settings-repositories li:first-child > button {
+    border-start-start-radius: calc(var(--radius-control) - 1px);
+    border-start-end-radius: calc(var(--radius-control) - 1px);
+}
+.settings-repositories li:last-child > button {
+    border-end-start-radius: calc(var(--radius-control) - 1px);
+    border-end-end-radius: calc(var(--radius-control) - 1px);
 }
 @media (hover: hover) and (pointer: fine) {
     .settings-repository-trigger:hover,
@@ -307,17 +323,6 @@
 .settings-repository-trigger:active {
     background: var(--accent-subtle);
     transition-duration: var(--duration-instant);
-}
-.settings-glyph {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: var(--control-height-sm);
-    aspect-ratio: 1;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-inset);
-    background: var(--surface-raised);
-    color: var(--foreground);
 }
 .settings-repository-copy {
     min-width: 0;
@@ -372,41 +377,29 @@
     grid-template-columns: minmax(0, 1fr);
 }
 .settings-location .repository-path,
-.import-details .repository-path,
-.repository-import-source .repository-path {
+.import-details .repository-path {
     color: var(--text-secondary);
     overflow-wrap: anywhere;
     font-size: var(--text-xs);
     user-select: text;
 }
-.settings-repository-actions {
-    flex-wrap: wrap;
+.settings-history-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--space-3);
 }
-.settings-repository-actions button {
-    white-space: normal;
+.settings-history-controls > button {
+    min-width: 11rem;
 }
-.repository-import-dialog,
+.settings-history .settings-hint {
+    margin-block-start: var(--space-2);
+}
 .import-details-dialog {
     width: min(36rem, calc(100vw - var(--space-6)));
     overflow: hidden;
     border-radius: var(--radius-panel);
 }
-.repository-import-dialog,
-.repository-import-dialog > [data-arc-dialog-body],
-.repository-import-review {
-    display: flex;
-    min-height: 0;
-    flex-direction: column;
-}
-.repository-import-dialog {
-    height: min(34rem, 78dvh);
-}
-.repository-import-dialog > [data-arc-dialog-body],
-.repository-import-review {
-    flex: 1;
-    padding: 0;
-}
-.repository-import-dialog > [data-arc-dialog-header],
 .import-details-dialog > [data-arc-dialog-header] {
     padding: var(--space-4) var(--space-6);
 }
@@ -416,14 +409,18 @@
 }
 .repository-import-viewport {
     padding: var(--space-5) var(--space-6);
-
     scroll-padding-block: var(--space-3);
     container: folder-review / inline-size;
 }
 .repository-import-viewport > * + * {
     margin-block-start: var(--space-4);
 }
-.repository-import-source,
+.repository-import-toolbar {
+    display: grid;
+    grid-template-columns: fit-content(55%) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+}
 .repository-import-footer,
 .repository-import-all,
 .repository-import-row,
@@ -433,14 +430,32 @@
     gap: var(--space-3);
     min-width: 0;
 }
-.repository-import-source .settings-copy {
-    flex: 1;
+.repository-import-toolbar .repository-import-source {
+    min-width: 0;
+    padding-inline-start: calc(var(--space-4) - 2px);
 }
-.repository-import-source .settings-copy > :first-child {
-    font-weight: 500;
+.repository-import-source:only-child {
+    grid-column: 1 / -1;
+    justify-self: start;
+    max-width: 100%;
 }
-.repository-import-source > button {
-    flex: none;
+.repository-import-folder {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    white-space: nowrap;
+}
+.repository-import-folder bdi {
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+.repository-import-change {
+    margin-inline-start: var(--space-1);
+    padding-inline-start: var(--space-3);
+    border-inline-start: 1px solid var(--border-strong);
+    color: var(--text-secondary);
 }
 .repository-import-list {
     overflow: clip;
@@ -462,8 +477,14 @@
 .repository-import-row label {
     display: block;
 }
+.repository-import-row .repository-path {
+    color: var(--text-secondary);
+}
 .repository-import-all {
     background: var(--surface-muted);
+}
+.repository-import-all [role='status']:only-child {
+    padding: var(--space-2) var(--space-3);
 }
 .repository-import-all [role='status'] {
     color: var(--text-secondary);
@@ -525,11 +546,22 @@
     display: grid;
     gap: var(--space-2);
 }
-@container folder-review (max-width: 380px) {
-    .repository-import-row,
-    .repository-import-source {
-        flex-wrap: wrap;
+@container folder-review (max-width: 540px) {
+    .repository-import-folder-word {
+        display: none;
+    }
+    .repository-import-toolbar {
         gap: var(--space-2);
+    }
+}
+@container folder-review (max-width: 380px) {
+    .repository-import-toolbar {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .repository-import-row,
+    .repository-import-all {
+        flex-wrap: wrap;
+        gap: var(--space-1);
     }
     .repository-import-row > :first-child {
         flex-basis: 100%;
@@ -538,21 +570,24 @@
         margin-inline-start: var(--control-height-md);
         margin-block-end: var(--space-2);
     }
-    .repository-import-source .settings-glyph {
-        display: none;
-    }
-    .repository-import-source .settings-copy {
-        flex-basis: 100%;
-    }
 }
 @media (max-height: 480px), (max-width: 600px) {
-    .repository-import-dialog > [data-arc-dialog-header],
     .import-details-dialog > [data-arc-dialog-header],
     .repository-import-footer {
         padding: var(--space-2) var(--space-4);
     }
     .repository-import-viewport {
         padding: var(--space-3) var(--space-4);
+    }
+    .repository-import-viewport > * + * {
+        margin-block-start: var(--space-2);
+    }
+    .repository-import-viewport .repository-import-empty {
+        padding-block: var(--space-3);
+    }
+    .repository-import-all,
+    .repository-import-row {
+        padding-block: 0;
     }
     .repository-import-footer button {
         min-height: var(--control-height-sm);
@@ -762,10 +797,18 @@
         gap: var(--space-2);
     }
 }
+@container settings-page (max-width: 390px) {
+    .settings-history-controls {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-2);
+    }
+    .settings-history-controls > button {
+        min-width: 0;
+    }
+}
 @container settings-page (max-width: 370px) {
     .settings-repository-trigger {
-        gap: var(--space-2);
-        padding-inline: var(--space-1);
+        padding-inline: var(--space-3);
     }
     .settings-repository-meta {
         flex-wrap: wrap;
@@ -912,8 +955,7 @@
     }
 }
 @media (max-height: 480px) {
-    .settings,
-    .repository-import-dialog {
+    .settings {
         height: 90dvh;
     }
     .settings > [data-arc-dialog-header],

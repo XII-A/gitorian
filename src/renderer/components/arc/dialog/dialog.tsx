@@ -43,6 +43,7 @@ export interface DialogContentProps extends ComponentPropsWithoutRef<typeof Dial
     /** External controller owns mounting and transform; default motion is unchanged. */
     coordinatedMotion?: CoordinatedSurface
     title: string
+    animateTitle?: boolean
     description?: string
     /** Optional activity context or status displayed above the title. */
     headerContent?: ReactNode
@@ -97,6 +98,7 @@ export function DialogContent({
     coordinatedMotion,
     registerAsBranch = false,
     title,
+    animateTitle = true,
     description,
     headerContent,
     children,
@@ -142,7 +144,7 @@ export function DialogContent({
                     <div>
                         {headerContent ? <div className={styles.headerContent}>{headerContent}</div> : null}
                         <DialogPrimitive.Title className={styles.title}>
-                            <SwapText text={title} />
+                            {animateTitle ? <SwapText text={title} /> : title}
                         </DialogPrimitive.Title>
                         {description ? (
                             <DialogPrimitive.Description className={styles.description}>

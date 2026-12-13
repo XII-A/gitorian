@@ -39,14 +39,15 @@ export function readableError(error: string) {
     return 'The request could not be completed. Retry or check the source in Settings.'
 }
 
-export function importNotice(job: State['repositoryImport']) {
+export function importNotice(job: State['repositoryImport'], repositoryListVisible = false) {
     if (!job || job.status === 'running') return
     if (job.status === 'error')
         return { type: 'error', title: 'Import failed', description: 'Check folder access and try again.' } as const
     if (job.status === 'cancelled')
         return { type: 'info', title: 'Import stopped', description: 'Choose the folder again to continue.' } as const
     const skipped = job.skipped ?? job.skippedItems?.length
-    if (skipped || /skipped/i.test(job.message ?? ''))
+    if (skipped || /skipped/i.test(job.message ?? '')) {
+        if (repositoryListVisible && job.skippedItems?.length) return
         return {
             type: 'warning',
             title: skipped
@@ -56,5 +57,6 @@ export function importNotice(job: State['repositoryImport']) {
                 : 'Some folders were skipped',
             description: skipped === 1 ? 'Check the folder and try again.' : 'Check the folders and try again.'
         } as const
-    return { type: 'success', title: 'Import complete' } as const
+    }
+    if (!repositoryListVisible) return { type: 'success', title: 'Import complete' } as const
 }

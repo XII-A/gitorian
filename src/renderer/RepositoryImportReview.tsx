@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Folder, FolderSearch, SearchX } from 'lucide-react'
 import { RepositoryScanStatus } from './RepositoryScanStatus'
 import type { Reply, RepositoryImportProgress } from '../shared/model'
 import { Button } from './components/arc/button/button'
+import { Tooltip } from './components/arc/tooltip/tooltip'
 import { Checkbox } from './components/arc/checkbox/checkbox'
 import { EmptyState } from './components/arc/empty-state/empty-state'
 import { ScrollArea } from './components/arc/scroll-area/scroll-area'
@@ -12,13 +13,15 @@ export function RepositoryImportReview({
     scan,
     progress,
     busy,
+    choosing,
     chooseFolder,
     cancel,
     confirm
 }: {
     scan?: Reply['repositoryScan']
-    progress?: RepositoryImportProgress
+    progress?: Extract<RepositoryImportProgress, { stage: 'discovering' }>
     busy: boolean
+    choosing: boolean
     chooseFolder: () => Promise<void>
     cancel: () => void
     confirm: (paths: string[]) => Promise<void>
@@ -27,7 +30,13 @@ export function RepositoryImportReview({
     const [selected, setSelected] = useState(
         () => new Set(scan?.repositories.filter((item) => item.status !== 'tracked').map((item) => item.path))
     )
-    const reviewing = scan && progress?.stage !== 'selecting' && progress?.stage !== 'discovering'
+    const reviewing = scan && !progress
+    const page = useRef<HTMLElement>(null)
+    const searchInput = useRef<HTMLInputElement>(null)
+    useLayoutEffect(() => {
+        const target = searchInput.current ?? page.current
+        target?.focus({ preventScroll: true })
+    }, [reviewing])
     const hasCandidates = scan?.repositories.some((item) => item.status !== 'tracked')
     const search = query.trim().toLowerCase()
     const matching =
@@ -46,7 +55,7 @@ export function RepositoryImportReview({
     }
 
     return (
-        <section className="repository-import-review" aria-label="Repository selection">
+        <section ref={page} tabIndex={-1} className="repository-import-review" aria-label="Repository selection">
             <ScrollArea
                 className="repository-import-scroll"
                 viewportClassName="repository-import-viewport"
@@ -55,29 +64,46 @@ export function RepositoryImportReview({
             >
                 {reviewing ? (
                     <>
-                        <div className="repository-import-source">
-                            <span className="settings-glyph">
-                                <Folder size={18} aria-hidden="true" />
-                            </span>
-                            <div className="settings-copy">
-                                <span>Source folder</span>
-                                <span className="repository-path" dir="ltr">
-                                    {scan.folder}
-                                </span>
-                            </div>
-                            <Button variant="secondary" size="sm" disabled={busy} onClick={chooseFolder}>
-                                Change folder
-                            </Button>
-                        </div>
-                        {scan.repositories.length ? (
-                            <>
+                        <div className="repository-import-toolbar">
+                            <Tooltip
+                                content={
+                                    <span className="repository-path" dir="ltr">
+                                        {scan.folder}
+                                    </span>
+                                }
+                            >
+                                <Button
+                                    className="repository-import-source"
+                                    variant="secondary"
+                                    contentLayout="stack"
+                                    aria-label="Change folder"
+                                    aria-description={scan.folder}
+                                    disabled={busy}
+                                    aria-disabled={choosing || undefined}
+                                    onClick={choosing ? undefined : chooseFolder}
+                                >
+                                    <span className="repository-import-folder">
+                                        <Folder size={17} nonScalingStroke aria-hidden="true" />
+                                        <bdi>{scan.folder.split(/[\\/]/).filter(Boolean).at(-1) || scan.folder}</bdi>
+                                        <span className="repository-import-change">
+                                            Change<span className="repository-import-folder-word"> folder</span>
+                                        </span>
+                                    </span>
+                                </Button>
+                            </Tooltip>
+                            {scan.repositories.length > 0 && (
                                 <SearchField
+                                    ref={searchInput}
                                     label="Search discovered repositories"
                                     hideLabel
-                                    placeholder="Search repositories"
+                                    placeholder="Search"
                                     value={query}
                                     onValueChange={setQuery}
                                 />
+                            )}
+                        </div>
+                        {scan.repositories.length ? (
+                            <>
                                 {matching.length ? (
                                     <div className="settings-group repository-import-list">
                                         <div className="repository-import-all">
@@ -114,7 +140,7 @@ export function RepositoryImportReview({
                                                     <Checkbox
                                                         label={item.name}
                                                         description={
-                                                            item.relativePath === item.name
+                                                            item.relativePath === '.' || item.relativePath === item.name
                                                                 ? undefined
                                                                 : item.relativePath
                                                         }
@@ -136,6 +162,7 @@ export function RepositoryImportReview({
                                     </div>
                                 ) : (
                                     <EmptyState
+                                        className="repository-import-empty"
                                         title="No matching repositories"
                                         icon={<SearchX size={21} aria-hidden="true" />}
                                         description="Try another name or folder path."
@@ -144,9 +171,16 @@ export function RepositoryImportReview({
                             </>
                         ) : (
                             <EmptyState
-                                title="No Git repositories found"
+                                className="repository-import-empty"
+                                title={
+                                    scan.unreadable.length ? 'No readable repositories' : 'No Git repositories found'
+                                }
                                 icon={<FolderSearch size={22} aria-hidden="true" />}
-                                description="Choose a different folder to scan."
+                                description={
+                                    scan.unreadable.length
+                                        ? 'Check folder permissions or choose a different folder.'
+                                        : 'Choose a different folder to scan.'
+                                }
                             />
                         )}
                     </>
@@ -154,16 +188,8 @@ export function RepositoryImportReview({
                     <div className="repository-import-wait">
                         <RepositoryScanStatus
                             status="loading"
-                            description={
-                                progress?.stage === 'selecting'
-                                    ? 'Waiting for folder selection…'
-                                    : 'Scanning for repositories…'
-                            }
-                            detail={
-                                progress?.stage === 'discovering'
-                                    ? `${progress.found} found in ${progress.scanned} folders`
-                                    : 'Choose a repository or a folder of projects.'
-                            }
+                            description="Scanning for repositories…"
+                            detail={progress && `${progress.found} found in ${progress.scanned} folders`}
                         />
                     </div>
                 )}
@@ -176,7 +202,7 @@ export function RepositoryImportReview({
                     <Button
                         animateContent={false}
                         loading={busy}
-                        disabled={!selected.size}
+                        disabled={choosing || !selected.size}
                         onClick={() => confirm([...selected])}
                     >
                         {selected.size

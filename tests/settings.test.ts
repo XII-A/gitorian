@@ -30,6 +30,17 @@ it('keeps import notifications brief and private and reports partial results onc
     expect(importNotice({ ...job, status: 'done' })).toEqual({ type: 'success', title: 'Import complete' })
 })
 
+it('keeps successful imports quiet on the repository list and only suppresses recoverable warnings there', () => {
+    const job = { status: 'done' as const, completed: 3, total: 3 }
+    const partial = { ...job, skipped: 1, skippedItems: [{ path: 'private/folder', reason: 'unreadable' }] }
+    expect(importNotice(job, true)).toBeUndefined()
+    expect(importNotice(partial, true)).toBeUndefined()
+    expect(importNotice(partial, false)?.title).toBe('1 folder skipped')
+    expect(importNotice({ ...job, skipped: 1 }, true)?.type).toBe('warning')
+    expect(importNotice({ ...job, status: 'error' }, true)?.type).toBe('error')
+    expect(importNotice({ ...job, status: 'cancelled' }, true)?.title).toBe('Import stopped')
+})
+
 it('warns for unsaved preferences, template and repository edits while destination changes apply independently', () => {
     const saved = initialState()
     const repository: Repository = {

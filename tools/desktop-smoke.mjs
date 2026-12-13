@@ -218,11 +218,14 @@ app.on('browser-window-created', (_, window) => {
                 const importProgress=[]
                 const unsubscribeImport=window.journal.onRepositoryImportProgress(update=>importProgress.push(update))
                 const settingsScrollArea = !!document.querySelector('.settings-scroll [role="region"][aria-label="Settings content"]')
-                Array.from(document.querySelectorAll('.settings button')).find(button => button.textContent.includes('Add repositories from folder')).click()
+                const settingsDialog = document.querySelector('.settings')
+                const addRepositories = Array.from(settingsDialog.querySelectorAll('button')).find(button => button.textContent.includes('Add repositories from folder'))
+                addRepositories.click()
                 await new Promise(resolve=>setTimeout(resolve,300))
-                const importWaitsForSelection=!!document.querySelector('.settings') && !!document.querySelector('.repository-import-dialog')?.textContent.includes('Waiting for folder selection')
-                const importLabelVisible=!!document.querySelector('.repository-import-wait') && getComputedStyle(document.querySelector('.repository-import-wait')).visibility==='visible'
-                for (let attempt=0;attempt<30&&!document.querySelector('.repository-import-row');attempt++) await new Promise(resolve=>setTimeout(resolve,100))
+                const importWaitsForSelection = !document.querySelector('.repository-import-review') && addRepositories.checkVisibility({visibilityProperty:true})
+                await until(() => document.querySelector('.repository-import-row'), 'folder scan to complete')
+                const importLabelVisible = settingsDialog.querySelector('[role="heading"],h2')?.textContent.includes('Import repositories') &&
+                    settingsDialog.querySelector('.repository-import-row') && document.querySelectorAll('[role="dialog"]').length===1
                 if ((await window.journal.invoke({type:'state'})).state.repositories.length) throw new Error('Scan imported repositories before confirmation')
                 Array.from(document.querySelectorAll('.repository-import-footer button')).find(button=>button.textContent==='Import 2 repositories').click()
                 for (let attempt=0;attempt<30;attempt++) {
@@ -233,6 +236,7 @@ app.on('browser-window-created', (_, window) => {
                 const folderAddsRepositories = after.repositories.length===2 && after.repositories.every(repo=>repo.branches.includes('feature'))
                 await until(() => !document.querySelector('.repository-import-review') && document.querySelectorAll('.settings-repositories li').length===2, 'return to both imported repositories')
                 await new Promise(requestAnimationFrame)
+                if(document.querySelector('.journal-notifications')?.innerText.includes('Import complete')) throw new Error('Successful foreground import showed a redundant toast')
                 const verticalSettingsTabs = document.querySelector('.settings [role="tablist"]').getAttribute('aria-orientation')==='vertical'
                 const repositoryFieldsDeferred = !document.querySelector('.settings-repository-fields')
                 const folderImportProgress = importProgress.some(update=>update.stage==='selecting') && importProgress.some(update=>update.stage==='discovering') && importProgress.some(update=>update.stage==='processing'&&update.completed===2&&update.total===2)
@@ -240,9 +244,15 @@ app.on('browser-window-created', (_, window) => {
                 const repositoryCards = Array.from(document.querySelectorAll('.settings-repositories li'))
                 const repositoryCardPaths = repositoryCards.length===2 && repositoryCards.every((card,index)=>document.getElementById(card.querySelector('button').getAttribute('aria-describedby'))?.textContent===after.repositories[index].path)
                 const firstRow=repositoryCards[0].querySelector('button')
+                const hit=firstRow.getBoundingClientRect(),bounds=repositoryCards[0].closest('ul').getBoundingClientRect()
+                if(Math.abs(hit.left-bounds.left)>2 || Math.abs(hit.right-bounds.right)>2 || Math.abs(hit.top-bounds.top)>2)
+                    throw new Error('The clickable repository row must reach the group border')
                 firstRow.click()
                 await until(() => document.querySelector('.settings-repository-detail [role="switch"]:enabled'), 'the repository detail view')
                 const tracking = document.querySelector('.settings-repository-detail [role="switch"]')
+                const date=document.querySelector('.settings-repository-detail button[aria-haspopup="dialog"]')?.getBoundingClientRect()
+                const fetchButton=Array.from(settingsDialog.querySelectorAll('button')).find(button=>button.textContent==='Fetch activity')?.getBoundingClientRect()
+                if(!date || !fetchButton || Math.abs(date.top-fetchButton.top)>1) throw new Error('History date and fetch action should share a row')
                 const repositoryTrackingSwitch = !!tracking && !document.querySelector('.settings textarea')
                 tracking.focus()
                 if (document.activeElement!==tracking) throw new Error('The tracking switch did not receive focus')

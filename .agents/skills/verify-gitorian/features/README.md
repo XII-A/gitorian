@@ -21,6 +21,6 @@ For Settings, run `pnpm smoke` and open all five panels at the main window minim
 
 - Change the timezone and first day in Preferences. Check that labels and controls align in Calendar and Activity. Clear the timezone and try saving, then check the toast, focus and recovery with a valid zone. Turn background refresh off and back on and check that the interval returns.
 - Edit the entry template, switch tabs, return and undo and redo. Check the unsaved markers, discard confirmation and **Keep editing**. Save changes and reopen. **Done** closes clean settings.
-- Export a disposable backup, cancel the picker and try an unwritable location. Confirm only a successful write reports success. Check that errors use the app’s bottom-right notification stack and leave the footer accessible. Dismissing a toast should keep Settings open. Cancel replacement, try an invalid backup and retry with the exported file. Verify the restored journal after restart.
+- Export a disposable backup, cancel the picker and try an unwritable location. Confirm only a successful write reports success. Check that errors use the app’s bottom-right notification stack and leave the footer accessible. The dialog stays centered at the minimum and typical desktop sizes. Dismissing a toast should keep Settings open. Cancel replacement, try an invalid backup and retry with the exported file. Verify the restored journal after restart.
 
 Direct smoke scripts have different evidence formats. Capture missing actions, screenshots and persistence checks yourself.

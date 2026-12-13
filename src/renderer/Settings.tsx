@@ -6,12 +6,13 @@ import { useToastStack, type ToastOptions } from './components/arc/toast-stack/t
 import { useFocusScopeBranch } from '@radix-ui/react-focus-scope'
 import { ImportResults } from './ImportResults'
 import { importNotice } from './background-work'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { plainText } from '../shared/notion-format'
 import type { Command, Reply, Repository, RepositoryImportProgress, State } from '../shared/model'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './components/arc/tabs/tabs'
 import { Dialog, DialogContent } from './components/arc/dialog/dialog'
 import { ScrollArea } from './components/arc/scroll-area/scroll-area'
+import { motionTokens } from './components/arc/motion-tokens'
 import { Button } from './components/arc/button/button'
 import { Tooltip } from './components/arc/tooltip/tooltip'
 import { ImportProgressLabel } from './ImportProgressLabel'
@@ -21,6 +22,7 @@ import {
     FolderGit2,
     FolderPlus,
     HardDrive,
+    History,
     Plug,
     SlidersHorizontal,
     Upload
@@ -77,8 +79,40 @@ interface SettingsProps {
 }
 
 // Alt+T and notification actions stay usable without dismissing the active modal.
-function NotificationBranch() {
-    useFocusScopeBranch(document.querySelector<HTMLElement>('.journal-notifications'))
+function NotificationBranch({ reviewing }: { reviewing?: boolean }) {
+    const stack = document.querySelector<HTMLElement>('.journal-notifications')
+    useFocusScopeBranch(stack)
+    // Keep the dialog centered. Move only a notification that would cover the footer controls.
+    useLayoutEffect(() => {
+        if (!stack || reviewing === undefined) return
+        const footer = document.querySelector<HTMLElement>(reviewing ? '.repository-import-footer' : '.settings-footer')
+        if (!footer) return
+        const position = () => {
+            const { height, left } = stack.getBoundingClientRect()
+            const button = footer.querySelector('button:last-of-type')
+            if (!height || !button) {
+                stack.style.removeProperty('translate')
+                return
+            }
+            const bounds = button.getBoundingClientRect()
+            const inset = parseFloat(getComputedStyle(stack).bottom)
+            const room = window.innerHeight - bounds.bottom - height
+            // Use the space below the button first. Only taller notices need to clear the whole footer.
+            if (bounds.right <= left || room >= inset) stack.style.removeProperty('translate')
+            else if (room >= 12) stack.style.translate = `0 ${inset - room + 4}px`
+            else stack.style.translate = `0 ${footer.getBoundingClientRect().top - window.innerHeight + inset - 4}px`
+        }
+        const observer = new ResizeObserver(position)
+        observer.observe(stack)
+        observer.observe(footer)
+        window.addEventListener('resize', position)
+        position()
+        return () => {
+            window.removeEventListener('resize', position)
+            observer.disconnect()
+            stack.style.removeProperty('translate')
+        }
+    }, [stack, reviewing])
     return null
 }
 
@@ -148,33 +182,77 @@ function SettingsDialog({
         setResultsOpen(true)
     }, [])
     const job = state.repositoryImport
-    const seenImport = useRef(job?.status === 'running' ? undefined : job?.id)
-    useEffect(() => {
-        if (restored) toast({ type: 'success', title: 'Journal restored' })
-    }, [restored, toast])
-    useEffect(() => {
-        if (!job || !job.id || seenImport.current === job.id) return
-        const notice = importNotice(job)
-        if (!notice) return
-        seenImport.current = job.id
-        toast({
-            ...notice,
-            action: job.skippedItems?.length ? { label: 'Review', onClick: showSkipped } : undefined
-        })
-    }, [job, toast, showSkipped])
     const [busy, setBusy] = useState('')
     const [section, setSection] = useState<string>(restored ? 'repositories' : initialSection)
     const [confirmClose, setConfirmClose] = useState(false)
     const [repositorySearch, setRepositorySearch] = useState('')
-    const [importProgress, setImportProgress] = useState<RepositoryImportProgress>()
-    const [importFlow, setImportFlow] = useState(false)
+    const [discovery, setDiscovery] = useState<Extract<RepositoryImportProgress, { stage: 'discovering' }>>()
     const [repositoryScan, setRepositoryScan] = useState<Reply['repositoryScan']>()
-    const scanGeneration = useRef(0)
+    const scanning = useRef(false)
     const importButton = useRef<HTMLButtonElement>(null)
+    const settingsPage = useRef<HTMLDivElement>(null)
+    const keyboard = useRef(false)
+    const importFlow = !!repositoryScan || !!discovery
+    const wasImporting = useRef(false)
+    const seenImport = useRef(job?.status === 'running' ? undefined : job?.id)
+    const listVisible = section === 'repositories' && !selection && !confirmClose && !resultsOpen
+    useEffect(() => {
+        if (restored) toast({ type: 'success', title: 'Journal restored' })
+    }, [restored, toast])
+    useEffect(() => {
+        if (!job?.id || job.status === 'running' || seenImport.current === job.id) return
+        seenImport.current = job.id
+        const notice = importNotice(job, listVisible)
+        if (notice)
+            toast({
+                ...notice,
+                action: job.skippedItems?.length ? { label: 'Review', onClick: showSkipped } : undefined
+            })
+    }, [job, listVisible, toast, showSkipped])
+    useEffect(
+        () =>
+            window.journal.onRepositoryImportProgress?.((progress) => {
+                if (scanning.current && progress.stage === 'discovering') setDiscovery(progress)
+            }),
+        []
+    )
+    useLayoutEffect(() => {
+        if (wasImporting.current === importFlow) return
+        wasImporting.current = importFlow
+        if (!importFlow) {
+            importButton.current?.focus({ preventScroll: true })
+            // A failed scan can remove the focused loading view before the focus scope settles.
+            requestAnimationFrame(() => {
+                const trigger = importButton.current
+                if (trigger && document.activeElement === trigger.closest('[role="dialog"]'))
+                    trigger.focus({ preventScroll: true })
+            })
+        }
+        if (keyboard.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        // Animate the persistent body once, even if discovery finishes mid-transition.
+        const pages = settingsPage.current
+        if (!pages) return
+        const direction = (importFlow ? 1 : -1) * (pages.matches(':dir(rtl)') ? -1 : 1)
+        const transition = pages.animate(
+            [
+                { opacity: 0, transform: `translateX(${direction * 12}px)` },
+                { opacity: 1, transform: 'translateX(0)' }
+            ],
+            {
+                duration: motionTokens.duration.exit * 1000,
+                easing: `cubic-bezier(${motionTokens.ease.standard.join(',')})`
+            }
+        )
+        return () => transition.cancel()
+    }, [importFlow])
     const cancelImportReview = () => {
-        scanGeneration.current++
-        setImportFlow(false)
-        setImportProgress(undefined)
+        if (busy === 'importRepositories') return
+        if (scanning.current) {
+            scanning.current = false
+            void run({ type: 'stopWork', source: 'repositories' })
+        }
+        setDiscovery(undefined)
+        setRepositoryScan(undefined)
     }
     const keepEditing = useRef<HTMLButtonElement>(null)
     const previousFocus = useRef<Element | null>(null)
@@ -202,12 +280,12 @@ function SettingsDialog({
         viewport.current?.scrollTo({ top: 0 })
     }
     const activeImport = state.repositoryImport?.status === 'running' ? state.repositoryImport : undefined
-    useEffect(() => window.journal.onRepositoryImportProgress?.(setImportProgress), [])
-    useEffect(() => {
-        if (!activeImport && !importFlow) setImportProgress(undefined)
-    }, [activeImport, importFlow])
     const requestClose = () => {
-        if (busy || importFlow || resultsOpen) return
+        if (importFlow) {
+            cancelImportReview()
+            return
+        }
+        if (busy || resultsOpen) return
         if (dirty) setConfirmClose(true)
         else close()
     }
@@ -268,43 +346,41 @@ function SettingsDialog({
         })
     const chooseFolder = () =>
         action('repositories', async () => {
-            const generation = ++scanGeneration.current
-            if (!importFlow) setRepositoryScan(undefined)
-            setImportFlow(true)
-            setImportProgress({ stage: 'selecting' })
+            scanning.current = true
             try {
-                const result = await invoke({ type: 'addRepositories' })
-                if (generation !== scanGeneration.current) return
-                if (result.repositoryScan) {
+                const result = await window.journal.invoke({ type: 'addRepositories' })
+                if (scanning.current && result.repositoryScan) {
                     setRepositoryScan(result.repositoryScan)
-                    const unreadable = result.repositoryScan.unreadable.length
-                    if (unreadable)
+                    if (result.repositoryScan.incomplete)
                         toast({
                             type: 'warning',
-                            title:
-                                unreadable === 1
-                                    ? '1 folder couldn’t be read'
-                                    : `${unreadable} folders couldn’t be read`,
-                            description: 'Check permissions and scan again.'
+                            title: 'Only part of this folder was scanned',
+                            description: 'Choose a smaller folder to find the remaining repositories.'
                         })
-                } else if (!importFlow) cancelImportReview()
+                }
             } catch (failure) {
-                if (generation !== scanGeneration.current) return
-                cancelImportReview()
-                throw failure
+                if (scanning.current) throw failure
             } finally {
-                setImportProgress(undefined)
+                scanning.current = false
+                setDiscovery(undefined)
             }
         })
+    const skipped = job?.skippedItems?.length ?? 0
+    const reviewSkipped = skipped ? (
+        <Button variant="ghost" size="sm" onClick={showSkipped}>
+            <History size={15} aria-hidden="true" />
+            {skipped === 1 ? 'Review 1 skipped folder' : `Review ${skipped} skipped folders`}
+        </Button>
+    ) : null
     const addRepositories = (
         <Button
             variant={repositories.length ? 'secondary' : 'primary'}
             size={repositories.length ? 'sm' : 'md'}
             className="settings-import-button"
             ref={importButton}
-            disabled={!!busy || !!activeImport}
+            aria-disabled={!!activeImport || !!busy || undefined}
             aria-busy={!!activeImport || undefined}
-            onClick={chooseFolder}
+            onClick={busy || activeImport ? undefined : chooseFolder}
         >
             <span className="settings-import-label">
                 <FolderPlus size={16} aria-hidden="true" />
@@ -322,11 +398,23 @@ function SettingsDialog({
             <DialogContent
                 className="settings"
                 onInteractOutside={keepNotificationOpen}
-                data-stacked={importFlow || resultsOpen || confirmClose || undefined}
+                data-stacked={resultsOpen || confirmClose || undefined}
+                onClickCapture={(event) => {
+                    // Motion synthesizes pointer presses for keyboard activation.
+                    keyboard.current = event.detail === 0
+                }}
                 backdrop="dim"
-                title="Workspace settings"
+                title={importFlow ? 'Import repositories' : 'Workspace settings'}
+                animateTitle={false}
+                showCloseButton={busy !== 'importRepositories'}
                 aria-describedby={undefined}
                 onEscapeKeyDown={(event) => {
+                    if (importFlow) {
+                        event.preventDefault()
+                        keyboard.current = true
+                        cancelImportReview()
+                        return
+                    }
                     if (section !== 'repositories' || !selection) return
                     event.preventDefault()
                     setSelection(undefined)
@@ -344,313 +432,312 @@ function SettingsDialog({
                             ?.focus()
                 }}
             >
-                <NotificationBranch />
-                <Tabs
-                    value={section}
-                    onValueChange={selectSection}
-                    orientation={compact ? 'horizontal' : 'vertical'}
-                    className="settings-tabs"
-                    dir={document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr'}
-                >
-                    <ScrollArea
-                        className="settings-navigation"
-                        viewportClassName="settings-navigation-list"
-                        orientation={compact ? 'horizontal' : 'vertical'}
-                        fade={12}
-                        label="Settings navigation"
-                    >
-                        <TabsList aria-label="Settings sections">
-                            {sections.map(({ value, label, icon: Icon }) => (
-                                <TabsTrigger
-                                    key={value}
-                                    value={value}
-                                    className="settings-tab"
-                                    aria-description={dirtySections[value] ? 'Unsaved changes' : undefined}
-                                >
-                                    <span className="settings-tab-label">
-                                        <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
-                                        {label}
-                                        {dirtySections[value] && (
-                                            <span className="settings-unsaved-dot" aria-hidden="true" />
-                                        )}
-                                    </span>
-                                </TabsTrigger>
-                            ))}
-                        </TabsList>
-                    </ScrollArea>
-                    <ScrollArea
-                        className="settings-scroll"
-                        inert={busy === 'save'}
-                        viewportClassName="settings-viewport"
-                        viewportRef={viewport}
-                        label="Settings content"
-                        fade={16}
-                    >
-                        <TabsContent value="repositories" className="settings-content settings-page">
-                            <SettingsRepositories
-                                repositories={repositories}
-                                saved={state.repositories}
-                                accounts={state.accounts}
-                                remotes={remotes}
-                                importButton={addRepositories}
-                                viewport={viewport}
-                                selection={selection}
-                                onSelect={(id) => {
-                                    dismiss()
-                                    setSelection(id)
-                                }}
-                                reviewSkipped={job?.skippedItems?.length ? showSkipped : undefined}
-                                search={repositorySearch}
-                                onSearch={setRepositorySearch}
-                                busy={busy}
-                                edit={editRepository}
-                                locate={(repository) =>
-                                    action(`locate:${repository.id}`, async () => {
-                                        await invoke({ type: 'relocate', id: repository.id })
-                                    })
-                                }
-                                fetchHistory={(repository) =>
-                                    action(`backfill:${repository.id}`, async () => {
-                                        const result = await invoke({
-                                            type: 'backfill',
-                                            repositoryId: repository.id,
-                                            since: repository.trackingStart
-                                        })
-                                        toast({
-                                            type: 'info',
-                                            title: result.message ?? 'Fetching older activity in the background.'
-                                        })
-                                    })
-                                }
-                                assign={(repository, account) =>
-                                    action('assign', async () => {
-                                        const result = await invoke({
-                                            type: 'providerAssign',
-                                            repositoryId: repository.id,
-                                            automatic: account === 'automatic',
-                                            accountId: account === 'automatic' ? undefined : account
-                                        })
-                                        const matched = result.state.repositories.find(
-                                            (r) => r.id === repository.id
-                                        )?.accountId
-                                        toast({
-                                            type: matched ? 'success' : 'info',
-                                            title: matched
-                                                ? 'Account selected'
-                                                : 'Choose an account to refresh this repository.'
-                                        })
-                                    })
-                                }
-                            />
-                        </TabsContent>
-                        <TabsContent value="connections" className="settings-content">
-                            <ProviderConnections state={state} refresh={run} />
-                            <div className="settings-connections-divider" role="separator" />
-                            <section className="settings-section notion-provider" aria-label="Notion connection">
-                                <div className="settings-section-heading settings-github-heading">
-                                    <h3 className="settings-connection-title">
-                                        <span className="settings-connection-logo settings-connection-logo--notion">
-                                            <NotionLogoIcon
-                                                size={24}
-                                                weight="fill"
-                                                aria-hidden="true"
-                                                focusable="false"
-                                            />
-                                        </span>
-                                        <span>Notion</span>
-                                    </h3>
-                                    <div className="settings-github-controls">
-                                        <NotionSignIn
-                                            connected={connections.notion}
-                                            destination={settings.destination}
-                                            disabled={!!busy}
-                                            run={run}
-                                            onDestination={notionDestination}
-                                        />
-                                    </div>
-                                </div>
-                                {(connections.remote || connections.notion) && !connections.protectedStorage && (
-                                    <p className="settings-hint">Credentials are kept for this session only.</p>
-                                )}
-                            </section>
-                        </TabsContent>
-                        <TabsContent value="preferences" className="settings-content settings-page">
-                            <SettingsPreferences
-                                settings={settings}
-                                savedTimezone={state.settings.timezone}
-                                lastInterval={lastInterval}
-                                change={(patch) => {
-                                    if (patch.refreshMinutes) setLastInterval(patch.refreshMinutes)
-                                    setSettings((current) => ({ ...current, ...patch }))
-                                }}
-                            />
-                        </TabsContent>
-                        {templateVisited && (
-                            <TabsContent
-                                value="template"
-                                className="settings-content settings-page settings-template-page"
-                                forceMount
-                                hidden={section !== 'template'}
+                <NotificationBranch reviewing={importFlow} />
+                <div className="settings-pages" ref={settingsPage}>
+                    <div className="settings-main" inert={importFlow}>
+                        <Tabs
+                            value={section}
+                            onValueChange={selectSection}
+                            orientation={compact ? 'horizontal' : 'vertical'}
+                            className="settings-tabs"
+                            dir={document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr'}
+                        >
+                            <ScrollArea
+                                className="settings-navigation"
+                                viewportClassName="settings-navigation-list"
+                                orientation={compact ? 'horizontal' : 'vertical'}
+                                fade={12}
+                                label="Settings navigation"
                             >
-                                <header className="settings-heading">
-                                    <h3>Entry template</h3>
-                                    <p>Set the starting content for new entries. Existing entries stay unchanged.</p>
-                                </header>
-                                <div className="settings-template">
-                                    <header className="settings-template-header">
-                                        <div className="settings-template-history">
-                                            <Tooltip content="Undo">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    aria-label="Undo template edit"
-                                                    disabled={!templateHistory.canUndo}
-                                                    onClick={() => templateEditor.current?.undo()}
-                                                >
-                                                    <ArrowCounterClockwiseIcon size={17} aria-hidden="true" />
-                                                </Button>
-                                            </Tooltip>
-                                            <Tooltip content="Redo">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    aria-label="Redo template edit"
-                                                    disabled={!templateHistory.canRedo}
-                                                    onClick={() => templateEditor.current?.redo()}
-                                                >
-                                                    <ArrowClockwiseIcon size={17} aria-hidden="true" />
-                                                </Button>
-                                            </Tooltip>
+                                <TabsList aria-label="Settings sections">
+                                    {sections.map(({ value, label, icon: Icon }) => (
+                                        <TabsTrigger
+                                            key={value}
+                                            value={value}
+                                            className="settings-tab"
+                                            aria-description={dirtySections[value] ? 'Unsaved changes' : undefined}
+                                        >
+                                            <span className="settings-tab-label">
+                                                <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
+                                                {label}
+                                                {dirtySections[value] && (
+                                                    <span className="settings-unsaved-dot" aria-hidden="true" />
+                                                )}
+                                            </span>
+                                        </TabsTrigger>
+                                    ))}
+                                </TabsList>
+                            </ScrollArea>
+                            <ScrollArea
+                                className="settings-scroll"
+                                inert={busy === 'save'}
+                                viewportClassName="settings-viewport"
+                                viewportRef={viewport}
+                                label="Settings content"
+                                fade={16}
+                            >
+                                <TabsContent value="repositories" className="settings-content settings-page">
+                                    <SettingsRepositories
+                                        repositories={repositories}
+                                        saved={state.repositories}
+                                        accounts={state.accounts}
+                                        remotes={remotes}
+                                        importButton={addRepositories}
+                                        viewport={viewport}
+                                        selection={selection}
+                                        onSelect={(id) => {
+                                            dismiss()
+                                            setSelection(id)
+                                        }}
+                                        reviewSkipped={reviewSkipped}
+                                        search={repositorySearch}
+                                        onSearch={setRepositorySearch}
+                                        busy={busy}
+                                        edit={editRepository}
+                                        locate={(repository) =>
+                                            action(`locate:${repository.id}`, async () => {
+                                                await invoke({ type: 'relocate', id: repository.id })
+                                            })
+                                        }
+                                        fetchHistory={(repository) =>
+                                            action(`backfill:${repository.id}`, async () => {
+                                                await invoke({
+                                                    type: 'backfill',
+                                                    repositoryId: repository.id,
+                                                    since: repository.trackingStart
+                                                })
+                                                toast({
+                                                    type: 'info',
+                                                    title: 'Fetching activity in the background'
+                                                })
+                                            })
+                                        }
+                                        assign={(repository, account) =>
+                                            action('assign', async () => {
+                                                const result = await invoke({
+                                                    type: 'providerAssign',
+                                                    repositoryId: repository.id,
+                                                    automatic: account === 'automatic',
+                                                    accountId: account === 'automatic' ? undefined : account
+                                                })
+                                                const matched = result.state.repositories.find(
+                                                    (r) => r.id === repository.id
+                                                )?.accountId
+                                                toast({
+                                                    type: matched ? 'success' : 'info',
+                                                    title: matched
+                                                        ? 'Account selected'
+                                                        : 'Choose an account to refresh this repository.'
+                                                })
+                                            })
+                                        }
+                                    />
+                                </TabsContent>
+                                <TabsContent value="connections" className="settings-content">
+                                    <ProviderConnections state={state} refresh={run} />
+                                    <div className="settings-connections-divider" role="separator" />
+                                    <section
+                                        className="settings-section notion-provider"
+                                        aria-label="Notion connection"
+                                    >
+                                        <div className="settings-section-heading settings-github-heading">
+                                            <h3 className="settings-connection-title">
+                                                <span className="settings-connection-logo settings-connection-logo--notion">
+                                                    <NotionLogoIcon
+                                                        size={24}
+                                                        weight="fill"
+                                                        aria-hidden="true"
+                                                        focusable="false"
+                                                    />
+                                                </span>
+                                                <span>Notion</span>
+                                            </h3>
+                                            <div className="settings-github-controls">
+                                                <NotionSignIn
+                                                    connected={connections.notion}
+                                                    destination={settings.destination}
+                                                    disabled={!!busy}
+                                                    run={run}
+                                                    onDestination={notionDestination}
+                                                />
+                                            </div>
                                         </div>
-                                        <span>
-                                            {templateWords.toLocaleString()} {templateWords === 1 ? 'word' : 'words'}
-                                        </span>
+                                        {(connections.remote || connections.notion) &&
+                                            !connections.protectedStorage && (
+                                                <p className="settings-hint">
+                                                    Credentials are kept for this session only.
+                                                </p>
+                                            )}
+                                    </section>
+                                </TabsContent>
+                                <TabsContent value="preferences" className="settings-content settings-page">
+                                    <SettingsPreferences
+                                        settings={settings}
+                                        savedTimezone={state.settings.timezone}
+                                        lastInterval={lastInterval}
+                                        change={(patch) => {
+                                            if (patch.refreshMinutes) setLastInterval(patch.refreshMinutes)
+                                            setSettings((current) => ({ ...current, ...patch }))
+                                        }}
+                                    />
+                                </TabsContent>
+                                {templateVisited && (
+                                    <TabsContent
+                                        value="template"
+                                        className="settings-content settings-page settings-template-page"
+                                        forceMount
+                                        hidden={section !== 'template'}
+                                    >
+                                        <header className="settings-heading">
+                                            <h3>Entry template</h3>
+                                            <p>
+                                                Set the starting content for new entries. Existing entries stay
+                                                unchanged.
+                                            </p>
+                                        </header>
+                                        <div className="settings-template">
+                                            <header className="settings-template-header">
+                                                <div className="settings-template-history">
+                                                    <Tooltip content="Undo">
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            aria-label="Undo template edit"
+                                                            disabled={!templateHistory.canUndo}
+                                                            onClick={() => templateEditor.current?.undo()}
+                                                        >
+                                                            <ArrowCounterClockwiseIcon size={17} aria-hidden="true" />
+                                                        </Button>
+                                                    </Tooltip>
+                                                    <Tooltip content="Redo">
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            aria-label="Redo template edit"
+                                                            disabled={!templateHistory.canRedo}
+                                                            onClick={() => templateEditor.current?.redo()}
+                                                        >
+                                                            <ArrowClockwiseIcon size={17} aria-hidden="true" />
+                                                        </Button>
+                                                    </Tooltip>
+                                                </div>
+                                                <span>
+                                                    {templateWords.toLocaleString()}{' '}
+                                                    {templateWords === 1 ? 'word' : 'words'}
+                                                </span>
+                                            </header>
+                                            <div className="settings-template-body" data-journal-drop-zone>
+                                                <Editor
+                                                    restoreId={state.restoreId}
+                                                    onImagesReadyChange={setTemplateImagesReady}
+                                                    ref={templateEditor}
+                                                    onHistoryChange={setTemplateHistory}
+                                                    label="Entry template"
+                                                    value={settings.template}
+                                                    onChange={(template) =>
+                                                        setSettings((current) => ({ ...current, template }))
+                                                    }
+                                                />
+                                            </div>
+                                        </div>
+                                    </TabsContent>
+                                )}
+                                <TabsContent value="backup" className="settings-content settings-page">
+                                    <header className="settings-heading">
+                                        <h3>Backup</h3>
                                     </header>
-                                    <div className="settings-template-body" data-journal-drop-zone>
-                                        <Editor
-                                            restoreId={state.restoreId}
-                                            onImagesReadyChange={setTemplateImagesReady}
-                                            ref={templateEditor}
-                                            onHistoryChange={setTemplateHistory}
-                                            label="Entry template"
-                                            value={settings.template}
-                                            onChange={(template) =>
-                                                setSettings((current) => ({ ...current, template }))
-                                            }
-                                        />
+                                    <div className="settings-group">
+                                        <div className="settings-backup-row">
+                                            <Download size={20} strokeWidth={1.75} aria-hidden="true" />
+                                            <div className="settings-copy">
+                                                <h4>Export your journal</h4>
+                                                <p>Create a JSON backup of your journal and saved settings.</p>
+                                            </div>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                disabled={!!busy && busy !== 'export'}
+                                                loading={busy === 'export'}
+                                                onClick={() =>
+                                                    action('export', async () => {
+                                                        const result = await invoke({ type: 'export' })
+                                                        if (result.message)
+                                                            toast({ type: 'success', title: result.message })
+                                                    })
+                                                }
+                                            >
+                                                Export backup
+                                            </Button>
+                                        </div>
+                                        <div className="settings-backup-row">
+                                            <Upload size={20} strokeWidth={1.75} aria-hidden="true" />
+                                            <div className="settings-copy">
+                                                <h4>Restore your journal</h4>
+                                                <p>
+                                                    Replace this device’s journal and settings after confirmation.
+                                                    Unsaved edits will be lost.
+                                                </p>
+                                            </div>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                disabled={!!busy && busy !== 'import'}
+                                                loading={busy === 'import'}
+                                                onClick={() =>
+                                                    action('import', async () => {
+                                                        await invoke({ type: 'import' })
+                                                    })
+                                                }
+                                            >
+                                                Import backup
+                                            </Button>
+                                        </div>
                                     </div>
-                                </div>
-                            </TabsContent>
-                        )}
-                        <TabsContent value="backup" className="settings-content settings-page">
-                            <header className="settings-heading">
-                                <h3>Backup</h3>
-                            </header>
-                            <div className="settings-group">
-                                <div className="settings-backup-row">
-                                    <Download size={20} strokeWidth={1.75} aria-hidden="true" />
-                                    <div className="settings-copy">
-                                        <h4>Export your journal</h4>
-                                        <p>Create a JSON backup of your journal and saved settings.</p>
-                                    </div>
-                                    <Button
-                                        variant="secondary"
-                                        size="sm"
-                                        disabled={!!busy && busy !== 'export'}
-                                        loading={busy === 'export'}
-                                        onClick={() =>
-                                            action('export', async () => {
-                                                const result = await invoke({ type: 'export' })
-                                                if (result.message) toast({ type: 'success', title: result.message })
-                                            })
-                                        }
-                                    >
-                                        Export backup
-                                    </Button>
-                                </div>
-                                <div className="settings-backup-row">
-                                    <Upload size={20} strokeWidth={1.75} aria-hidden="true" />
-                                    <div className="settings-copy">
-                                        <h4>Restore your journal</h4>
-                                        <p>
-                                            Replace this device’s journal and settings after confirmation. Unsaved edits
-                                            will be lost.
-                                        </p>
-                                    </div>
-                                    <Button
-                                        variant="secondary"
-                                        size="sm"
-                                        disabled={!!busy && busy !== 'import'}
-                                        loading={busy === 'import'}
-                                        onClick={() =>
-                                            action('import', async () => {
-                                                await invoke({ type: 'import' })
-                                            })
-                                        }
-                                    >
-                                        Import backup
-                                    </Button>
-                                </div>
+                                    <p className="settings-backup-note">
+                                        Backups exclude sign-in credentials and local Git files.
+                                    </p>
+                                </TabsContent>
+                            </ScrollArea>
+                        </Tabs>
+                        <footer className="settings-footer">
+                            <div className="settings-feedback" role="status">
+                                {dirty ? 'Unsaved changes' : ''}
+                                {listVisible && skipped > 0 && (
+                                    <span className="settings-sr-only">
+                                        {skipped === 1 ? '1 folder skipped' : `${skipped} folders skipped`}
+                                    </span>
+                                )}
                             </div>
-                            <p className="settings-backup-note">
-                                Backups exclude sign-in credentials and local Git files.
-                            </p>
-                        </TabsContent>
-                    </ScrollArea>
-                </Tabs>
-                <footer className="settings-footer">
-                    <div className="settings-feedback" role="status">
-                        {dirty ? 'Unsaved changes' : ''}
+                            <Button
+                                variant={dirty ? 'primary' : 'secondary'}
+                                disabled={!!busy && busy !== 'save'}
+                                loading={busy === 'save'}
+                                onClick={dirty ? save : requestClose}
+                            >
+                                {dirty ? 'Save settings' : 'Done'}
+                            </Button>
+                        </footer>
                     </div>
-                    <Button
-                        variant={dirty ? 'primary' : 'secondary'}
-                        disabled={!!busy && busy !== 'save'}
-                        loading={busy === 'save'}
-                        onClick={dirty ? save : requestClose}
-                    >
-                        {dirty ? 'Save settings' : 'Done'}
-                    </Button>
-                </footer>
+                    {importFlow && (
+                        <RepositoryImportReview
+                            key={repositoryScan?.id}
+                            scan={repositoryScan}
+                            progress={discovery}
+                            busy={busy === 'importRepositories'}
+                            choosing={busy === 'repositories'}
+                            chooseFolder={chooseFolder}
+                            cancel={cancelImportReview}
+                            confirm={(paths) =>
+                                action('importRepositories', async () => {
+                                    if (!repositoryScan) return
+                                    await invoke({ type: 'importRepositories', scanId: repositoryScan.id, paths })
+                                    setRepositoryScan(undefined)
+                                })
+                            }
+                        />
+                    )}
+                </div>
             </DialogContent>
-            <Dialog
-                open={importFlow}
-                onOpenChange={(open) => {
-                    if (!open && busy !== 'importRepositories') cancelImportReview()
-                }}
-            >
-                <DialogContent
-                    title="Import repositories"
-                    className="repository-import-dialog"
-                    onInteractOutside={keepNotificationOpen}
-                    backdrop="dim"
-                    aria-describedby={undefined}
-                    showCloseButton={busy !== 'importRepositories'}
-                    onCloseAutoFocus={(event) => {
-                        event.preventDefault()
-                        if (importButton.current?.disabled)
-                            viewport.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
-                        else importButton.current?.focus()
-                    }}
-                >
-                    <NotificationBranch />
-                    <RepositoryImportReview
-                        key={repositoryScan?.id}
-                        scan={repositoryScan}
-                        progress={importProgress}
-                        busy={busy === 'importRepositories'}
-                        chooseFolder={chooseFolder}
-                        cancel={cancelImportReview}
-                        confirm={(paths) =>
-                            action('importRepositories', async () => {
-                                if (!repositoryScan) return
-                                await invoke({ type: 'importRepositories', scanId: repositoryScan.id, paths })
-                                setRepositorySearch('')
-                                cancelImportReview()
-                            })
-                        }
-                    />
-                </DialogContent>
-            </Dialog>
             <Dialog open={resultsOpen} onOpenChange={setResultsOpen}>
                 <DialogContent
                     title="Skipped folders"
