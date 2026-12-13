@@ -141,8 +141,17 @@ it('imports only selected working trees from a current scan and resumes stopped 
         expect(app.store.config.repositories).toEqual([])
         expect(app.store.config.repositoryImport).toBeUndefined()
         const first = await run(
-            app.service.importRepositories(scan.id, [...selected, selected[0]], (update) => progress.push(update))
+            app.service.importRepositories(scan.id, [...selected, selected[0]], (update) => {
+                progress.push(update)
+                if (update.stage === 'settled')
+                    expect(app.store.config.repositoryImport).toMatchObject({
+                        id: update.id,
+                        status: 'done',
+                        skipped: 1
+                    })
+            })
         )
+        expect(progress.at(-1)).toEqual({ stage: 'settled', id: first.state.repositoryImport?.id })
         expect(progress[0]).toEqual({ stage: 'discovering', scanned: 0, found: 0 })
         const discovery = progress.filter((update) => update.stage === 'discovering')
         expect(discovery.at(-1)?.found).toBe(4)

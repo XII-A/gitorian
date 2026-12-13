@@ -320,6 +320,8 @@ function makeJournal() {
                             }
                         })
                     )
+                    // The last processing count precedes the write, so it can't signal a readable result.
+                    onProgress?.({ stage: 'settled', id: importId })
                     return yield* reply({ message: messages.join(' ') })
                 }).pipe(
                     Effect.ensuring(

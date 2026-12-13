@@ -32,7 +32,8 @@
     min-height: 0;
 }
 .settings-main[inert] {
-    visibility: hidden;
+    /* Inherited visibility can keep Add unfocusable for a frame after the review closes. */
+    opacity: 0;
 }
 .settings > [data-arc-dialog-header] {
     padding: var(--space-4) var(--space-6);
@@ -628,14 +629,23 @@
         font-size: var(--text-sm);
     }
 }
-.settings-progress-number {
+.settings-import-icon,
+.settings-import-icon > span,
+.settings-import-copy {
     display: inline-grid;
-    min-width: 2ch;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
+    place-items: center;
 }
-.settings-progress-number > span {
+.settings-import-icon > span,
+.settings-import-copy > span {
     grid-area: 1 / 1;
+}
+.settings-import-copy > [aria-hidden='true'] {
+    visibility: hidden;
+}
+.settings-progress-number {
+    display: inline-block;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
 }
 .settings-sr-only {
     position: absolute;

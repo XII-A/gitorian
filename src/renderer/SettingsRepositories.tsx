@@ -13,6 +13,7 @@ import { ProviderLogo } from './ProviderIdentity'
 import { projectOptions } from './project-options'
 import type { Repository, State } from '../shared/model'
 import type { RepositoryPatch } from './settings-model'
+import { transitionSettingsPage } from './settings-motion'
 import { providerRemote } from '../shared/provider-accounts'
 import { Button } from './components/arc/button/button'
 import { DatePicker } from './components/arc/date-picker/date-picker'
@@ -223,6 +224,7 @@ export function SettingsRepositories({
     accounts,
     remotes,
     importButton,
+    importing,
     reviewSkipped,
     search,
     onSearch,
@@ -236,6 +238,7 @@ export function SettingsRepositories({
     accounts: State['accounts']
     remotes: Record<string, string[]>
     importButton: ReactNode
+    importing: boolean
     reviewSkipped?: ReactNode
     search: string
     onSearch: (search: string) => void
@@ -248,6 +251,11 @@ export function SettingsRepositories({
     const back = useRef<HTMLButtonElement>(null)
     const row = useRef<HTMLButtonElement>(null)
     const selected = repositories.find((repo) => repo.id === selection)
+    const pointerNavigation = useRef(false)
+    const navigate = (detail: number, id?: string) => {
+        pointerNavigation.current = detail > 0
+        onSelect(id)
+    }
     useLayoutEffect(() => {
         if (selection) {
             viewport.current?.scrollTo({ top: 0 })
@@ -257,6 +265,10 @@ export function SettingsRepositories({
             row.current?.focus({ preventScroll: true })
         }
         previous.current = selection
+        if (!pointerNavigation.current) return
+        pointerNavigation.current = false
+        const panel = (selection ? back : row).current?.closest('[role="tabpanel"]')
+        if (panel) return transitionSettingsPage(panel, !!selection)
     }, [selection, viewport])
     const byId = useMemo(() => new Map(saved.map((item) => [item.id, item])), [saved])
     const labels = useMemo(
@@ -273,7 +285,7 @@ export function SettingsRepositories({
                     ref={back}
                     className="settings-back"
                     aria-label="Back to repositories"
-                    onClick={() => onSelect()}
+                    onClick={(event) => navigate(event.detail)}
                 >
                     <ChevronLeft size={16} aria-hidden="true" />
                     Repositories
@@ -297,15 +309,15 @@ export function SettingsRepositories({
     // Keep rows in their saved group until the user commits the change.
     const grouped = saved.some((repo) => repo.removed)
     const renderRow = (repository: Repository) => (
-        <li key={repository.id}>
+        <li key={repository.id} data-repository-id={repository.id}>
             <button
                 type="button"
                 className="settings-repository-trigger"
                 aria-describedby={repository.path ? 'settings-path-' + repository.id : undefined}
                 ref={previous.current === repository.id ? row : undefined}
-                onClick={() => {
+                onClick={(event) => {
                     scroll.current = viewport.current?.scrollTop ?? 0
-                    onSelect(repository.id)
+                    navigate(event.detail, repository.id)
                 }}
             >
                 <RepositoryIdentity
@@ -329,7 +341,7 @@ export function SettingsRepositories({
         <>
             <header className="settings-heading settings-repositories-heading">
                 <h3>Repositories</h3>
-                {!!repositories.length && importButton}
+                {(!!repositories.length || importing) && importButton}
             </header>
             {repositories.length ? (
                 <>
@@ -370,6 +382,13 @@ export function SettingsRepositories({
                         </div>
                     )}
                 </>
+            ) : importing ? (
+                <EmptyState
+                    className="settings-empty"
+                    title="Adding repositories"
+                    description="You can close Settings while the import finishes."
+                    icon={<FolderGit2 size={24} strokeWidth={1.65} aria-hidden="true" />}
+                />
             ) : (
                 <>
                     <EmptyState

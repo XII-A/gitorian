@@ -12,21 +12,11 @@ import type { Command, Reply, Repository, RepositoryImportProgress, State } from
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './components/arc/tabs/tabs'
 import { Dialog, DialogContent } from './components/arc/dialog/dialog'
 import { ScrollArea } from './components/arc/scroll-area/scroll-area'
-import { motionTokens } from './components/arc/motion-tokens'
+import { revealImport, revealSkippedAction, transitionSettingsPage } from './settings-motion'
 import { Button } from './components/arc/button/button'
 import { Tooltip } from './components/arc/tooltip/tooltip'
 import { ImportProgressLabel } from './ImportProgressLabel'
-import {
-    BookTemplate,
-    Download,
-    FolderGit2,
-    FolderPlus,
-    HardDrive,
-    History,
-    Plug,
-    SlidersHorizontal,
-    Upload
-} from 'lucide-react'
+import { BookTemplate, Download, FolderGit2, HardDrive, History, Plug, SlidersHorizontal, Upload } from 'lucide-react'
 import { NotionSignIn } from './NotionSignIn'
 import type { EditorHandle } from './Editor'
 import { NotionLogoIcon } from '@phosphor-icons/react/dist/csr/NotionLogo'
@@ -181,7 +171,13 @@ function SettingsDialog({
         resultTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
         setResultsOpen(true)
     }, [])
-    const job = state.repositoryImport
+    const [submission, setSubmission] = useState<{
+        job: NonNullable<State['repositoryImport']>
+        keyboard: boolean
+        first: boolean
+    }>()
+    // The command can return before the refreshed workspace commits its new job.
+    const job = submission && submission.job.id !== state.repositoryImport?.id ? submission.job : state.repositoryImport
     const [busy, setBusy] = useState('')
     const [section, setSection] = useState<string>(restored ? 'repositories' : initialSection)
     const [confirmClose, setConfirmClose] = useState(false)
@@ -196,6 +192,47 @@ function SettingsDialog({
     const wasImporting = useRef(false)
     const seenImport = useRef(job?.status === 'running' ? undefined : job?.id)
     const listVisible = section === 'repositories' && !selection && !confirmClose && !resultsOpen
+    const incoming = useRef(new Set<string>())
+    const localImport = !!submission && listVisible && !importFlow
+    const complete = localImport && !!job?.completed && importNotice(job)?.type === 'success'
+    const reviewButton = useRef<HTMLButtonElement>(null)
+    const skipped = job?.skippedItems?.length ?? 0
+    const showNewSkipped = localImport && !submission.keyboard && job?.status === 'done' && skipped > 0
+    useLayoutEffect(() => {
+        if (showNewSkipped && reviewButton.current) revealSkippedAction(reviewButton.current)
+    }, [showNewSkipped])
+    useEffect(() => {
+        if (!submission || (localImport && job?.status === 'running')) return
+        incoming.current.clear()
+        if (!complete) {
+            setSubmission(undefined)
+            return
+        }
+        const timeout = window.setTimeout(() => setSubmission(undefined), 1000)
+        return () => window.clearTimeout(timeout)
+    }, [submission, localImport, job?.status, complete])
+    useLayoutEffect(() => {
+        const list = viewport.current
+        if (!localImport || submission.keyboard || !incoming.current.size || !list) return
+        // Consume hidden matches too, so clearing a search never replays the import.
+        const added = new Set<string>()
+        for (const repository of state.repositories) {
+            if (!repository.removed && repository.available && incoming.current.delete(repository.path))
+                added.add(repository.id)
+        }
+        if (!added.size || settingsPage.current?.getAnimations().length) return
+        const tools = list.querySelector('.settings-repository-tools')
+        if (submission.first && added.size === state.repositories.length && tools && !reviewButton.current)
+            revealImport(tools)
+        const bounds = list.getBoundingClientRect()
+        let index = 0
+        for (const row of list.querySelectorAll<HTMLElement>('li[data-repository-id]')) {
+            if (!row.dataset.repositoryId || !added.has(row.dataset.repositoryId)) continue
+            const rect = row.getBoundingClientRect()
+            if (rect.top >= bounds.bottom) break
+            if (rect.bottom > bounds.top) revealImport(row, index++)
+        }
+    }, [localImport, submission, state.repositories])
     useEffect(() => {
         if (restored) toast({ type: 'success', title: 'Journal restored' })
     }, [restored, toast])
@@ -213,38 +250,27 @@ function SettingsDialog({
         () =>
             window.journal.onRepositoryImportProgress?.((progress) => {
                 if (scanning.current && progress.stage === 'discovering') setDiscovery(progress)
+                if (progress.stage === 'settled' && job?.id === progress.id && job.status === 'running')
+                    void run({ type: 'state' })
             }),
-        []
+        [job?.id, job?.status, run]
     )
     useLayoutEffect(() => {
         if (wasImporting.current === importFlow) return
         wasImporting.current = importFlow
-        if (!importFlow) {
-            importButton.current?.focus({ preventScroll: true })
-            // A failed scan can remove the focused loading view before the focus scope settles.
-            requestAnimationFrame(() => {
-                const trigger = importButton.current
-                if (trigger && document.activeElement === trigger.closest('[role="dialog"]'))
-                    trigger.focus({ preventScroll: true })
-            })
-        }
+        if (!importFlow) importButton.current?.focus({ preventScroll: true })
         if (keyboard.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
         // Animate the persistent body once, even if discovery finishes mid-transition.
         const pages = settingsPage.current
-        if (!pages) return
-        const direction = (importFlow ? 1 : -1) * (pages.matches(':dir(rtl)') ? -1 : 1)
-        const transition = pages.animate(
-            [
-                { opacity: 0, transform: `translateX(${direction * 12}px)` },
-                { opacity: 1, transform: 'translateX(0)' }
-            ],
-            {
-                duration: motionTokens.duration.exit * 1000,
-                easing: `cubic-bezier(${motionTokens.ease.standard.join(',')})`
-            }
-        )
-        return () => transition.cancel()
+        if (pages) return transitionSettingsPage(pages, importFlow)
     }, [importFlow])
+    useLayoutEffect(() => {
+        const pages = settingsPage.current
+        if (!repositoryScan || discovery || keyboard.current || !pages || pages.getAnimations().length) return
+        // Fast scans already arrive with the page transition.
+        const results = pages.querySelector('.repository-import-viewport')
+        if (results) revealImport(results)
+    }, [repositoryScan, discovery])
     const cancelImportReview = () => {
         if (busy === 'importRepositories') return
         if (scanning.current) {
@@ -279,7 +305,8 @@ function SettingsDialog({
         setSection(next)
         viewport.current?.scrollTo({ top: 0 })
     }
-    const activeImport = state.repositoryImport?.status === 'running' ? state.repositoryImport : undefined
+    const activeImport = job?.status === 'running' ? job : undefined
+    const compactImport = !!repositories.length || !!activeImport
     const requestClose = () => {
         if (importFlow) {
             cancelImportReview()
@@ -365,27 +392,29 @@ function SettingsDialog({
                 setDiscovery(undefined)
             }
         })
-    const skipped = job?.skippedItems?.length ?? 0
     const reviewSkipped = skipped ? (
-        <Button variant="ghost" size="sm" onClick={showSkipped}>
+        <Button ref={reviewButton} variant="ghost" size="sm" onClick={showSkipped}>
             <History size={15} aria-hidden="true" />
             {skipped === 1 ? 'Review 1 skipped folder' : `Review ${skipped} skipped folders`}
         </Button>
     ) : null
     const addRepositories = (
         <Button
-            variant={repositories.length ? 'secondary' : 'primary'}
-            size={repositories.length ? 'sm' : 'md'}
+            variant={compactImport ? 'secondary' : 'primary'}
+            size={compactImport ? 'sm' : 'md'}
+            animateContent={false}
             className="settings-import-button"
             ref={importButton}
             aria-disabled={!!activeImport || !!busy || undefined}
             aria-busy={!!activeImport || undefined}
             onClick={busy || activeImport ? undefined : chooseFolder}
         >
-            <span className="settings-import-label">
-                <FolderPlus size={16} aria-hidden="true" />
-                <ImportProgressLabel compact={!!repositories.length} activeImport={activeImport} />
-            </span>
+            <ImportProgressLabel
+                compact={compactImport}
+                activeImport={activeImport}
+                complete={complete}
+                keyboard={!!submission?.keyboard}
+            />
         </Button>
     )
     return (
@@ -483,6 +512,7 @@ function SettingsDialog({
                                         accounts={state.accounts}
                                         remotes={remotes}
                                         importButton={addRepositories}
+                                        importing={!!activeImport}
                                         viewport={viewport}
                                         selection={selection}
                                         onSelect={(id) => {
@@ -702,6 +732,7 @@ function SettingsDialog({
                         <footer className="settings-footer">
                             <div className="settings-feedback" role="status">
                                 {dirty ? 'Unsaved changes' : ''}
+                                {complete && <span className="settings-sr-only">Import complete</span>}
                                 {listVisible && skipped > 0 && (
                                     <span className="settings-sr-only">
                                         {skipped === 1 ? '1 folder skipped' : `${skipped} folders skipped`}
@@ -730,7 +761,20 @@ function SettingsDialog({
                             confirm={(paths) =>
                                 action('importRepositories', async () => {
                                     if (!repositoryScan) return
-                                    await invoke({ type: 'importRepositories', scanId: repositoryScan.id, paths })
+                                    const byKeyboard = keyboard.current
+                                    const result = await invoke({
+                                        type: 'importRepositories',
+                                        scanId: repositoryScan.id,
+                                        paths
+                                    })
+                                    const accepted = result.state.repositoryImport
+                                    incoming.current = new Set(paths)
+                                    if (accepted?.id)
+                                        setSubmission({
+                                            job: accepted,
+                                            keyboard: byKeyboard,
+                                            first: !repositories.length
+                                        })
                                     setRepositoryScan(undefined)
                                 })
                             }
