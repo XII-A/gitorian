@@ -4,12 +4,16 @@ import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentPropsWithoutRef, RefObject } from 'react'
 import { ChevronLeft as NavArrowLeft, ChevronRight as NavArrowRight } from 'lucide-react'
-import { AnimatePresence, LayoutGroup, animate, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, animate, motion } from 'motion/react'
 import type { AnimationPlaybackControls, Variants } from 'motion/react'
 import { motionTokens } from '../motion-tokens'
+import { useMotionPreference } from '../use-motion-preference'
 import styles from './tabs.module.css'
 
-type RootProps = ComponentPropsWithoutRef<typeof TabsPrimitive.Root> & { variant?: 'pill' | 'underline' }
+type RootProps = ComponentPropsWithoutRef<typeof TabsPrimitive.Root> & {
+    variant?: 'pill' | 'underline'
+    instant?: boolean
+}
 /** `direction` is +1 when the new tab sits after the old one; `panelHeightRef` holds the visible panel height so the next panel can morph from it; `leavingRectRef` pins the outgoing panel where it was on screen. */
 const TabsContext = createContext<{
     orientation: 'horizontal' | 'vertical'
@@ -17,6 +21,8 @@ const TabsContext = createContext<{
     active: string
     layoutId: string
     direction: number
+    reduced: boolean
+    instant: boolean
     panelHeightRef: RefObject<number | null>
     leavingRectRef: RefObject<DOMRect | null>
 }>({
@@ -25,6 +31,8 @@ const TabsContext = createContext<{
     active: '',
     layoutId: 'tabs',
     direction: 1,
+    reduced: false,
+    instant: false,
     panelHeightRef: { current: null },
     leavingRectRef: { current: null }
 })
@@ -36,10 +44,12 @@ export function Tabs({
     className,
     orientation = 'horizontal',
     variant = 'pill',
+    instant = false,
     ...props
 }: RootProps) {
     const [internal, setInternal] = useState(defaultValue ?? '')
     const [direction, setDirection] = useState(1)
+    const reduced = useMotionPreference()
     const active = value ?? internal
     const layoutId = useId()
     const root = useRef<HTMLDivElement>(null)
@@ -64,7 +74,17 @@ export function Tabs({
     }
     return (
         <TabsContext.Provider
-            value={{ orientation, variant, active, layoutId, direction, panelHeightRef, leavingRectRef }}
+            value={{
+                orientation,
+                variant,
+                active,
+                layoutId,
+                direction,
+                reduced,
+                instant,
+                panelHeightRef,
+                leavingRectRef
+            }}
         >
             <LayoutGroup id={layoutId}>
                 <TabsPrimitive.Root
@@ -91,8 +111,7 @@ export function TabsList({
     /** Distribute tabs equally across the available width. */
     fullWidth?: boolean
 }) {
-    const { active, orientation, variant } = useContext(TabsContext)
-    const reduced = useReducedMotion()
+    const { active, orientation, variant, reduced, instant } = useContext(TabsContext)
     const shell = useRef<HTMLDivElement>(null)
     const viewport = useRef<HTMLDivElement>(null)
     const list = useRef<HTMLDivElement>(null)
@@ -123,9 +142,9 @@ export function TabsList({
             const left = frame.left + (scroll.scrollLeft > 1 ? 34 : 0)
             const right = frame.right - (scroll.scrollLeft < max - 1 ? 34 : 0)
             const delta = item.left < left ? item.left - left : item.right > right ? item.right - right : 0
-            if (delta) scroll.scrollBy({ left: delta, behavior: reduced ? 'instant' : 'smooth' })
+            if (delta) scroll.scrollBy({ left: delta, behavior: reduced || instant ? 'instant' : 'smooth' })
         },
-        [reduced]
+        [reduced, instant]
     )
     useLayoutEffect(() => {
         const frame = shell.current
@@ -221,8 +240,7 @@ export function TabsTrigger({
     value,
     ...props
 }: ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>) {
-    const { active, variant } = useContext(TabsContext)
-    const reduced = useReducedMotion()
+    const { active, variant, reduced, instant } = useContext(TabsContext)
     // The LayoutGroup in Tabs scopes the highlight to this instance, so it glides between triggers but never flies in from another tab set.
     return (
         <TabsPrimitive.Trigger
@@ -238,7 +256,7 @@ export function TabsTrigger({
                     className={styles.selection}
                     layoutId="selection"
                     layoutDependency={active}
-                    transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
+                    transition={reduced || instant ? { duration: 0 } : motionTokens.spring.morph}
                     aria-hidden="true"
                 />
             )}
@@ -260,14 +278,14 @@ const panelMotion: Variants = {
     exit: (direction: number) => ({
         opacity: 0,
         x: direction * -6,
-        transition: { duration: motionTokens.duration.instant, ease: [...motionTokens.ease.standard] }
+        transition: { duration: direction ? motionTokens.duration.instant : 0, ease: [...motionTokens.ease.standard] }
     })
 }
 /** Reduced motion: a short crossfade in place. Keys match panelMotion so server and client render identical styles. */
 const panelFade: Variants = {
     enter: { opacity: 0, x: 0 },
     center: { opacity: 1, x: 0, transition: { duration: motionTokens.duration.instant } },
-    exit: { opacity: 0, x: 0, transition: { duration: 0.1 } }
+    exit: (direction: number) => ({ opacity: 0, x: 0, transition: { duration: direction ? 0.1 : 0 } })
 }
 
 export function TabsContent({
@@ -277,8 +295,7 @@ export function TabsContent({
     children,
     ...props
 }: ComponentPropsWithoutRef<typeof TabsPrimitive.Content>) {
-    const { active, orientation, direction, panelHeightRef, leavingRectRef } = useContext(TabsContext)
-    const reduced = useReducedMotion()
+    const { active, orientation, direction, reduced, instant, panelHeightRef, leavingRectRef } = useContext(TabsContext)
     const panel = useRef<HTMLDivElement>(null)
     const selected = active === value
     const classes = [styles.content, className].filter(Boolean).join(' ')
@@ -305,7 +322,7 @@ export function TabsContent({
             node.style.height = ''
             node.style.overflow = ''
         }
-        if (from !== null && Math.abs(from - to) > 1 && !reduced) {
+        if (from !== null && Math.abs(from - to) > 1 && !reduced && !instant) {
             if (to > from) node.style.overflow = 'clip'
             controls = animate(node, { height: [from, to] }, { ...motionTokens.spring.smooth, onComplete: release })
         }
@@ -319,7 +336,7 @@ export function TabsContent({
             controls?.stop()
             release()
         }
-    }, [selected, reduced, forceMount, orientation, panelHeightRef, leavingRectRef])
+    }, [selected, reduced, instant, forceMount, orientation, panelHeightRef, leavingRectRef])
     if (forceMount)
         return (
             <TabsPrimitive.Content {...props} value={value} forceMount className={classes}>
@@ -327,7 +344,7 @@ export function TabsContent({
             </TabsPrimitive.Content>
         )
     return (
-        <AnimatePresence initial={false} mode="popLayout" custom={direction}>
+        <AnimatePresence initial={false} mode="popLayout" custom={instant ? 0 : direction}>
             {selected && (
                 <TabsPrimitive.Content {...props} key={value} value={value} forceMount asChild>
                     <motion.div
@@ -335,7 +352,7 @@ export function TabsContent({
                         className={classes}
                         custom={direction}
                         variants={reduced ? panelFade : panelMotion}
-                        initial="enter"
+                        initial={instant ? false : 'enter'}
                         animate="center"
                         exit="exit"
                     >

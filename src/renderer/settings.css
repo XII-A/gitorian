@@ -89,7 +89,6 @@
     }
 }
 .settings-tab-label,
-.settings-import-label,
 .settings-heading,
 .settings-repository-tools,
 .settings-switch-row,
@@ -195,6 +194,24 @@
     max-width: 100%;
 }
 .settings-import-label {
+    display: inline-grid;
+    place-items: center;
+    overflow: clip;
+    font-variant-numeric: tabular-nums;
+}
+.settings-import-label::before,
+.settings-import-label > span {
+    grid-area: 1 / 1;
+}
+/* Reserve the action's natural width throughout progress and confirmation. */
+.settings-import-label::before {
+    content: attr(data-action);
+    padding-inline-start: calc(16px + var(--space-2));
+    visibility: hidden;
+}
+.settings-import-label > span {
+    display: flex;
+    align-items: center;
     gap: var(--space-2);
 }
 .settings-import-label svg,
@@ -629,23 +646,9 @@
         font-size: var(--text-sm);
     }
 }
-.settings-import-icon,
-.settings-import-icon > span,
-.settings-import-copy {
-    display: inline-grid;
-    place-items: center;
-}
-.settings-import-icon > span,
-.settings-import-copy > span {
-    grid-area: 1 / 1;
-}
-.settings-import-copy > [aria-hidden='true'] {
-    visibility: hidden;
-}
 .settings-progress-number {
     display: inline-block;
     text-align: end;
-    font-variant-numeric: tabular-nums;
 }
 .settings-sr-only {
     position: absolute;

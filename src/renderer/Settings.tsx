@@ -7,6 +7,7 @@ import { useFocusScopeBranch } from '@radix-ui/react-focus-scope'
 import { ImportResults } from './ImportResults'
 import { importNotice } from './background-work'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { plainText } from '../shared/notion-format'
 import type { Command, Reply, Repository, RepositoryImportProgress, State } from '../shared/model'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './components/arc/tabs/tabs'
@@ -133,9 +134,25 @@ function SettingsDialog({
 }: SettingsProps & { restored: boolean }) {
     const [settings, setSettings] = useState(state.settings)
     const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 600px)').matches)
+    const [keyboardTabs, setKeyboardTabs] = useState(false)
     const [lastInterval, setLastInterval] = useState(state.settings.refreshMinutes || 10)
     const viewport = useRef<HTMLDivElement>(null)
     const [templateVisited, setTemplateVisited] = useState(false)
+    // The panel can leave with the other tabs. Keep the editor, its history and image jobs alive.
+    const [templateBody] = useState(() => {
+        const body = document.createElement('div')
+        body.className = 'settings-template-body'
+        body.dataset.journalDropZone = ''
+        return body
+    })
+    const attachTemplate = useCallback(
+        (panel: HTMLDivElement | null) => {
+            if (!panel) return
+            panel.append(templateBody)
+            return () => templateBody.remove()
+        },
+        [templateBody]
+    )
     useEffect(() => {
         const query = window.matchMedia('(max-width: 600px)')
         const update = () => setCompact(query.matches)
@@ -208,7 +225,8 @@ function SettingsDialog({
             setSubmission(undefined)
             return
         }
-        const timeout = window.setTimeout(() => setSubmission(undefined), 1000)
+        // Leave the result readable for a full second after the label rolls into place.
+        const timeout = window.setTimeout(() => setSubmission(undefined), 1400)
         return () => window.clearTimeout(timeout)
     }, [submission, localImport, job?.status, complete])
     useLayoutEffect(() => {
@@ -307,6 +325,7 @@ function SettingsDialog({
     }
     const activeImport = job?.status === 'running' ? job : undefined
     const compactImport = !!repositories.length || !!activeImport
+    const importAction = compactImport ? 'Add repositories' : 'Add repositories from folder'
     const requestClose = () => {
         if (importFlow) {
             cancelImportReview()
@@ -405,14 +424,15 @@ function SettingsDialog({
             animateContent={false}
             className="settings-import-button"
             ref={importButton}
+            aria-label={activeImport ? undefined : importAction}
             aria-disabled={!!activeImport || !!busy || undefined}
             aria-busy={!!activeImport || undefined}
             onClick={busy || activeImport ? undefined : chooseFolder}
         >
             <ImportProgressLabel
-                compact={compactImport}
+                action={importAction}
                 activeImport={activeImport}
-                complete={complete}
+                imported={complete ? job.completed : undefined}
                 keyboard={!!submission?.keyboard}
             />
         </Button>
@@ -466,6 +486,7 @@ function SettingsDialog({
                     <div className="settings-main" inert={importFlow}>
                         <Tabs
                             value={section}
+                            instant={keyboardTabs}
                             onValueChange={selectSection}
                             orientation={compact ? 'horizontal' : 'vertical'}
                             className="settings-tabs"
@@ -478,7 +499,11 @@ function SettingsDialog({
                                 fade={12}
                                 label="Settings navigation"
                             >
-                                <TabsList aria-label="Settings sections">
+                                <TabsList
+                                    aria-label="Settings sections"
+                                    onKeyDownCapture={() => setKeyboardTabs(true)}
+                                    onPointerDownCapture={() => setKeyboardTabs(false)}
+                                >
                                     {sections.map(({ value, label, icon: Icon }) => (
                                         <TabsTrigger
                                             key={value}
@@ -611,67 +636,64 @@ function SettingsDialog({
                                         }}
                                     />
                                 </TabsContent>
-                                {templateVisited && (
-                                    <TabsContent
-                                        value="template"
-                                        className="settings-content settings-page settings-template-page"
-                                        forceMount
-                                        hidden={section !== 'template'}
-                                    >
-                                        <header className="settings-heading">
-                                            <h3>Entry template</h3>
-                                            <p>
-                                                Set the starting content for new entries. Existing entries stay
-                                                unchanged.
-                                            </p>
-                                        </header>
-                                        <div className="settings-template">
-                                            <header className="settings-template-header">
-                                                <div className="settings-template-history">
-                                                    <Tooltip content="Undo">
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            aria-label="Undo template edit"
-                                                            disabled={!templateHistory.canUndo}
-                                                            onClick={() => templateEditor.current?.undo()}
-                                                        >
-                                                            <ArrowCounterClockwiseIcon size={17} aria-hidden="true" />
-                                                        </Button>
-                                                    </Tooltip>
-                                                    <Tooltip content="Redo">
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            aria-label="Redo template edit"
-                                                            disabled={!templateHistory.canRedo}
-                                                            onClick={() => templateEditor.current?.redo()}
-                                                        >
-                                                            <ArrowClockwiseIcon size={17} aria-hidden="true" />
-                                                        </Button>
-                                                    </Tooltip>
-                                                </div>
-                                                <span>
-                                                    {templateWords.toLocaleString()}{' '}
-                                                    {templateWords === 1 ? 'word' : 'words'}
-                                                </span>
-                                            </header>
-                                            <div className="settings-template-body" data-journal-drop-zone>
-                                                <Editor
-                                                    restoreId={state.restoreId}
-                                                    onImagesReadyChange={setTemplateImagesReady}
-                                                    ref={templateEditor}
-                                                    onHistoryChange={setTemplateHistory}
-                                                    label="Entry template"
-                                                    value={settings.template}
-                                                    onChange={(template) =>
-                                                        setSettings((current) => ({ ...current, template }))
-                                                    }
-                                                />
+                                <TabsContent
+                                    value="template"
+                                    className="settings-content settings-page settings-template-page"
+                                >
+                                    <header className="settings-heading">
+                                        <h3>Entry template</h3>
+                                        <p>
+                                            Set the starting content for new entries. Existing entries stay unchanged.
+                                        </p>
+                                    </header>
+                                    <div className="settings-template" ref={attachTemplate}>
+                                        <header className="settings-template-header">
+                                            <div className="settings-template-history">
+                                                <Tooltip content="Undo">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        aria-label="Undo template edit"
+                                                        disabled={!templateHistory.canUndo}
+                                                        onClick={() => templateEditor.current?.undo()}
+                                                    >
+                                                        <ArrowCounterClockwiseIcon size={17} aria-hidden="true" />
+                                                    </Button>
+                                                </Tooltip>
+                                                <Tooltip content="Redo">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        aria-label="Redo template edit"
+                                                        disabled={!templateHistory.canRedo}
+                                                        onClick={() => templateEditor.current?.redo()}
+                                                    >
+                                                        <ArrowClockwiseIcon size={17} aria-hidden="true" />
+                                                    </Button>
+                                                </Tooltip>
                                             </div>
-                                        </div>
-                                    </TabsContent>
-                                )}
+                                            <span>
+                                                {templateWords.toLocaleString()}{' '}
+                                                {templateWords === 1 ? 'word' : 'words'}
+                                            </span>
+                                        </header>
+                                    </div>
+                                </TabsContent>
+                                {templateVisited &&
+                                    createPortal(
+                                        <Editor
+                                            restoreId={state.restoreId}
+                                            onImagesReadyChange={setTemplateImagesReady}
+                                            ref={templateEditor}
+                                            onHistoryChange={setTemplateHistory}
+                                            label="Entry template"
+                                            value={settings.template}
+                                            onChange={(template) =>
+                                                setSettings((current) => ({ ...current, template }))
+                                            }
+                                        />,
+                                        templateBody
+                                    )}
                                 <TabsContent value="backup" className="settings-content settings-page">
                                     <header className="settings-heading">
                                         <h3>Backup</h3>
@@ -732,7 +754,7 @@ function SettingsDialog({
                         <footer className="settings-footer">
                             <div className="settings-feedback" role="status">
                                 {dirty ? 'Unsaved changes' : ''}
-                                {complete && <span className="settings-sr-only">Import complete</span>}
+                                {complete && <span className="settings-sr-only">{job.completed} imported</span>}
                                 {listVisible && skipped > 0 && (
                                     <span className="settings-sr-only">
                                         {skipped === 1 ? '1 folder skipped' : `${skipped} folders skipped`}

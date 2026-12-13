@@ -1,8 +1,9 @@
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion, type Variants } from 'motion/react'
 import { Check, FolderPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { State } from '../shared/model'
 import { motionTokens } from './components/arc/motion-tokens'
+import { useMotionPreference } from './components/arc/use-motion-preference'
 
 type ImportJob = NonNullable<State['repositoryImport']>
 
@@ -36,52 +37,68 @@ function ImportCount({ job, animate }: { job: ImportJob; animate: boolean }) {
     )
 }
 
+const { duration, ease } = motionTokens
+const roll = (direction: number) => `perspective(160px) translateY(${direction * 100}%) rotateX(${direction * -45}deg)`
+
+// Both faces travel one line on the same curve. Returning to Add reverses the roll.
+const labelRoll: Variants = {
+    enter: (direction: number) => ({ opacity: 0, transform: roll(direction) }),
+    center: { opacity: 1, transform: roll(0) },
+    exit: (direction: number) => ({ opacity: 0, transform: roll(-direction) })
+}
+const labelFade: Variants = { enter: { opacity: 0 }, center: { opacity: 1 }, exit: { opacity: 0 } }
+
 export function ImportProgressLabel({
-    compact,
+    action,
     activeImport,
-    complete,
+    imported,
     keyboard
 }: {
-    compact: boolean
+    action: string
     activeImport?: ImportJob
-    complete: boolean
+    imported?: number
     keyboard: boolean
 }) {
-    const reduce = useReducedMotion()
-    const Icon = complete ? Check : FolderPlus
-    const hidden = reduce ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.94)' }
+    const reduce = useMotionPreference()
+    const phase = activeImport ? 'progress' : imported ? 'success' : 'ready'
+    const direction = phase === 'ready' ? -1 : 1
+    const label = (
+        <>
+            {imported ? <Check size={16} aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}
+            {activeImport ? (
+                <ImportCount key={activeImport.id} job={activeImport} animate={!reduce && !keyboard} />
+            ) : imported ? (
+                <span>{imported} imported</span>
+            ) : (
+                action
+            )}
+        </>
+    )
     return (
-        <span className="settings-import-label">
-            <span className="settings-import-icon" aria-hidden="true">
-                {keyboard ? (
-                    <Icon size={16} />
-                ) : (
-                    <AnimatePresence initial={complete}>
-                        <motion.span
-                            key={complete ? 'complete' : 'folder'}
-                            initial={hidden}
-                            animate={{ opacity: 1, transform: 'scale(1)' }}
-                            exit={hidden}
-                            transition={{ duration: motionTokens.duration.fast, ease: motionTokens.ease.enter }}
-                        >
-                            <Icon size={16} />
-                        </motion.span>
-                    </AnimatePresence>
-                )}
-            </span>
-            <span className="settings-import-copy" aria-live="polite" aria-atomic="true">
-                <motion.span
-                    aria-hidden={!!activeImport}
-                    initial={false}
-                    animate={{ opacity: activeImport ? 0 : 1 }}
-                    transition={{ duration: activeImport || keyboard ? 0 : motionTokens.duration.instant }}
-                >
-                    {compact ? 'Add repositories' : 'Add repositories from folder'}
-                </motion.span>
-                {activeImport && (
-                    <ImportCount key={activeImport.id} job={activeImport} animate={!reduce && !keyboard} />
-                )}
-            </span>
+        <span
+            className="settings-import-label"
+            data-action={action}
+            aria-hidden={!activeImport}
+            aria-live="polite"
+            aria-atomic="true"
+        >
+            {keyboard ? (
+                <span>{label}</span>
+            ) : (
+                <AnimatePresence initial={phase === 'success'} custom={direction}>
+                    <motion.span
+                        key={phase}
+                        custom={direction}
+                        variants={reduce ? labelFade : labelRoll}
+                        initial="enter"
+                        animate="center"
+                        exit="exit"
+                        transition={{ duration: reduce ? duration.fast : duration.standard, ease: ease.inOut }}
+                    >
+                        {label}
+                    </motion.span>
+                </AnimatePresence>
+            )}
         </span>
     )
 }
