@@ -590,14 +590,13 @@ function SettingsDialog({
                                 </TabsContent>
                                 <TabsContent value="connections" className="settings-content">
                                     <ProviderConnections state={state} refresh={run} />
-                                    <div className="settings-connections-divider" role="separator" />
                                     <section
                                         className="settings-section notion-provider"
                                         aria-label="Notion connection"
                                     >
                                         <div className="settings-section-heading settings-github-heading">
-                                            <h3 className="settings-connection-title">
-                                                <span className="settings-connection-logo settings-connection-logo--notion">
+                                            <h3 className="account-provider-title">
+                                                <span className="account-provider-logo account-provider-logo--notion">
                                                     <NotionLogoIcon
                                                         size={24}
                                                         weight="fill"
