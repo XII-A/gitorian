@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { motionTokens } from './components/arc/motion-tokens'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Folder, FolderSearch, SearchX } from 'lucide-react'
 import { RepositoryScanStatus } from './RepositoryScanStatus'
 import type { Reply, RepositoryImportProgress } from '../shared/model'
-import { Alert } from './components/arc/alert/alert'
 import { Button } from './components/arc/button/button'
+import { Tooltip } from './components/arc/tooltip/tooltip'
 import { Checkbox } from './components/arc/checkbox/checkbox'
+import { EmptyState } from './components/arc/empty-state/empty-state'
 import { ScrollArea } from './components/arc/scroll-area/scroll-area'
 import { SearchField } from './components/arc/search-field/search-field'
 
@@ -13,134 +13,141 @@ export function RepositoryImportReview({
     scan,
     progress,
     busy,
-    error,
+    choosing,
+    chooseFolder,
     cancel,
     confirm
 }: {
     scan?: Reply['repositoryScan']
-    progress?: RepositoryImportProgress
+    progress?: Extract<RepositoryImportProgress, { stage: 'discovering' }>
     busy: boolean
-    error: string
+    choosing: boolean
+    chooseFolder: () => Promise<void>
     cancel: () => void
     confirm: (paths: string[]) => Promise<void>
 }) {
     const [query, setQuery] = useState('')
-    const [selection, setSelected] = useState<Set<string>>()
-    const heading = useRef<HTMLHeadingElement>(null)
-    const reduced = useReducedMotion()
-    const outcome = scan ? 'success' : error ? 'error' : 'loading'
-    const [showResult, setShowResult] = useState(false)
-    useEffect(() => {
-        setShowResult(false)
-        if (outcome === 'loading') return
-        // Let the status mark settle and remain readable before revealing the next screen.
-        const timeout = setTimeout(
-            () => setShowResult(true),
-            (motionTokens.duration.standard + motionTokens.duration.considered) * 1000
-        )
-        return () => clearTimeout(timeout)
-    }, [outcome])
-    useEffect(() => {
-        heading.current?.focus()
-    }, [])
-    const eligible = scan?.repositories.filter((item) => item.status !== 'tracked') ?? []
-    const selected = selection ?? new Set(eligible.map((item) => item.path))
+    const [selected, setSelected] = useState(
+        () => new Set(scan?.repositories.filter((item) => item.status !== 'tracked').map((item) => item.path))
+    )
+    const reviewing = scan && !progress
+    const page = useRef<HTMLElement>(null)
+    const searchInput = useRef<HTMLInputElement>(null)
+    useLayoutEffect(() => {
+        const target = searchInput.current ?? page.current
+        target?.focus({ preventScroll: true })
+    }, [reviewing])
+    const hasCandidates = scan?.repositories.some((item) => item.status !== 'tracked')
+    const search = query.trim().toLowerCase()
     const matching =
-        scan?.repositories.filter((item) =>
-            `${item.name} ${item.relativePath}`.toLowerCase().includes(query.trim().toLowerCase())
-        ) ?? []
+        scan?.repositories.filter((item) => `${item.name} ${item.relativePath}`.toLowerCase().includes(search)) ?? []
+    const selectable = matching.filter((item) => item.status !== 'tracked')
+    const checked = selectable.filter((item) => selected.has(item.path)).length
+    const toggle = (paths: string[], enabled: boolean) => {
+        setSelected((current) => {
+            const next = new Set(current)
+            for (const path of paths) {
+                if (enabled) next.add(path)
+                else next.delete(path)
+            }
+            return next
+        })
+    }
+
     return (
-        <section className="repository-import-review" aria-busy={outcome === 'loading' || busy || undefined}>
-            <header className="repository-import-heading">
-                <h3 ref={heading} tabIndex={-1}>
-                    {showResult ? (scan ? 'Choose repositories to import' : 'Folder scan failed') : 'Find repositories'}
-                </h3>
-                {showResult && scan && <p className="settings-hint">{scan.folder}</p>}
-            </header>
-            <AnimatePresence mode="wait" initial={false}>
-                {showResult ? (
-                    <motion.div
-                        key="results"
-                        className="repository-import-results"
-                        initial={{ opacity: 0, transform: reduced ? 'none' : 'translateY(4px)' }}
-                        animate={{ opacity: 1, transform: reduced ? 'none' : 'translateY(0px)' }}
-                        exit={{ opacity: 0 }}
-                        transition={{
-                            duration: reduced ? 0 : motionTokens.duration.standard,
-                            ease: [...motionTokens.ease.enter]
-                        }}
-                    >
-                        {error && (
-                            <Alert
-                                tone="danger"
-                                title={scan ? 'Repositories could not be imported' : 'Folder could not be scanned'}
+        <section ref={page} tabIndex={-1} className="repository-import-review" aria-label="Repository selection">
+            <ScrollArea
+                className="repository-import-scroll"
+                viewportClassName="repository-import-viewport"
+                label="Discovered repositories"
+                fade={12}
+            >
+                {reviewing ? (
+                    <>
+                        <div className="repository-import-toolbar">
+                            <Tooltip
+                                content={
+                                    <span className="repository-path" dir="ltr">
+                                        {scan.folder}
+                                    </span>
+                                }
                             >
-                                {scan
-                                    ? error
-                                    : 'The folder could not be read. Check its location and permissions, then choose it again.'}
-                            </Alert>
-                        )}
-                        {scan && (
-                            <>
-                                {!!scan.repositories.length && (
-                                    <div className="repository-import-tools">
-                                        <SearchField
-                                            label="Search discovered repositories"
-                                            hideLabel
-                                            placeholder="Search by name or path"
-                                            value={query}
-                                            onValueChange={setQuery}
-                                        />
-                                        <div className="repository-import-bulk">
-                                            <Button
-                                                variant="secondary"
-                                                size="sm"
-                                                disabled={busy || selected.size === eligible.length}
-                                                onClick={() => setSelected(new Set(eligible.map((item) => item.path)))}
-                                            >
-                                                Select all
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                disabled={busy || !selected.size}
-                                                onClick={() => setSelected(new Set())}
-                                            >
-                                                Deselect all
-                                            </Button>
-                                        </div>
-                                    </div>
-                                )}
-                                <ScrollArea
-                                    className="repository-import-list"
-                                    viewportClassName="repository-import-ledger-viewport"
-                                    label="Discovered repositories"
-                                    fade={12}
+                                <Button
+                                    className="repository-import-source"
+                                    variant="secondary"
+                                    contentLayout="stack"
+                                    aria-label="Change folder"
+                                    aria-description={scan.folder}
+                                    disabled={busy}
+                                    aria-disabled={choosing || undefined}
+                                    onClick={choosing ? undefined : chooseFolder}
                                 >
-                                    {!scan.repositories.length ? (
-                                        <p className="settings-hint">No Git repositories found. Try another folder.</p>
-                                    ) : !matching.length ? (
-                                        <p className="settings-hint" role="status">
-                                            No repositories match your search.
-                                        </p>
-                                    ) : (
+                                    <span className="repository-import-folder">
+                                        <Folder size={17} nonScalingStroke aria-hidden="true" />
+                                        <bdi>{scan.folder.split(/[\\/]/).filter(Boolean).at(-1) || scan.folder}</bdi>
+                                        <span className="repository-import-change">
+                                            Change<span className="repository-import-folder-word"> folder</span>
+                                        </span>
+                                    </span>
+                                </Button>
+                            </Tooltip>
+                            {scan.repositories.length > 0 && (
+                                <SearchField
+                                    ref={searchInput}
+                                    label="Search discovered repositories"
+                                    hideLabel
+                                    placeholder="Search"
+                                    value={query}
+                                    onValueChange={setQuery}
+                                />
+                            )}
+                        </div>
+                        {scan.repositories.length ? (
+                            <>
+                                {matching.length ? (
+                                    <div className="settings-group repository-import-list">
+                                        <div className="repository-import-all">
+                                            {selectable.length > 0 && (
+                                                <Checkbox
+                                                    label={search ? 'Select matches' : 'Select all'}
+                                                    checked={
+                                                        checked === 0
+                                                            ? false
+                                                            : checked === selectable.length
+                                                              ? true
+                                                              : 'indeterminate'
+                                                    }
+                                                    disabled={busy || !selectable.length}
+                                                    onCheckedChange={(value) =>
+                                                        toggle(
+                                                            selectable.map((item) => item.path),
+                                                            value === true
+                                                        )
+                                                    }
+                                                />
+                                            )}
+                                            <span role="status">
+                                                {selectable.length
+                                                    ? `${checked} of ${selectable.length} selected`
+                                                    : search
+                                                      ? 'All matches are already tracked'
+                                                      : 'All repositories are already tracked'}
+                                            </span>
+                                        </div>
                                         <ul>
                                             {matching.map((item) => (
                                                 <li key={item.path} className="repository-import-row">
                                                     <Checkbox
                                                         label={item.name}
-                                                        description={item.relativePath}
+                                                        description={
+                                                            item.relativePath === '.' || item.relativePath === item.name
+                                                                ? undefined
+                                                                : item.relativePath
+                                                        }
                                                         descriptionClassName="repository-path"
                                                         checked={selected.has(item.path)}
                                                         disabled={busy || item.status === 'tracked'}
-                                                        onCheckedChange={(checked) =>
-                                                            setSelected((current) => {
-                                                                const next = new Set(current ?? selected)
-                                                                if (checked === true) next.add(item.path)
-                                                                else next.delete(item.path)
-                                                                return next
-                                                            })
-                                                        }
+                                                        onCheckedChange={(value) => toggle([item.path], value === true)}
                                                     />
                                                     {item.status !== 'new' && (
                                                         <span className="settings-hint">
@@ -152,78 +159,57 @@ export function RepositoryImportReview({
                                                 </li>
                                             ))}
                                         </ul>
-                                    )}
-                                </ScrollArea>
-                                {!!scan.unreadable.length && (
-                                    <p className="settings-hint" role="status">
-                                        {scan.unreadable.length} folders could not be read. Check their permissions and
-                                        scan again to include them.
-                                    </p>
+                                    </div>
+                                ) : (
+                                    <EmptyState
+                                        className="repository-import-empty"
+                                        title="No matching repositories"
+                                        icon={<SearchX size={21} aria-hidden="true" />}
+                                        description="Try another name or folder path."
+                                    />
                                 )}
                             </>
+                        ) : (
+                            <EmptyState
+                                className="repository-import-empty"
+                                title={
+                                    scan.unreadable.length ? 'No readable repositories' : 'No Git repositories found'
+                                }
+                                icon={<FolderSearch size={22} aria-hidden="true" />}
+                                description={
+                                    scan.unreadable.length
+                                        ? 'Check folder permissions or choose a different folder.'
+                                        : 'Choose a different folder to scan.'
+                                }
+                            />
                         )}
-                    </motion.div>
+                    </>
                 ) : (
-                    <motion.div
-                        key="status"
-                        className="repository-import-wait"
-                        initial={false}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{
-                            duration: reduced ? 0 : motionTokens.duration.exit,
-                            ease: [...motionTokens.ease.standard]
-                        }}
-                    >
+                    <div className="repository-import-wait">
                         <RepositoryScanStatus
-                            status={outcome}
-                            description={
-                                scan
-                                    ? scan.repositories.length
-                                        ? 'Repositories found'
-                                        : 'No Git repositories found'
-                                    : error
-                                      ? 'Folder scan failed'
-                                      : progress?.stage === 'selecting'
-                                        ? 'Waiting for folder selection...'
-                                        : 'Scanning for repositories...'
-                            }
-                            detail={
-                                scan
-                                    ? `${scan.repositories.length} ${scan.repositories.length === 1 ? 'repository' : 'repositories'} ready to review`
-                                    : error
-                                      ? 'No repositories have been changed.'
-                                      : progress?.stage === 'discovering'
-                                        ? `${progress.found} repositories found, ${progress.scanned} folders scanned`
-                                        : 'Choose the folder containing your Git repositories.'
-                            }
+                            status="loading"
+                            description="Scanning for repositories…"
+                            detail={progress && `${progress.found} found in ${progress.scanned} folders`}
                         />
-                    </motion.div>
+                    </div>
                 )}
-            </AnimatePresence>
+            </ScrollArea>
             <footer className="repository-import-footer">
-                {scan && showResult && (
-                    <p className="settings-hint" role="status">
-                        {selected.size} of {eligible.length} eligible repositories selected
-                    </p>
-                )}
-                <div className="repository-import-actions">
-                    <Button variant="ghost" disabled={busy} onClick={cancel}>
-                        {error && !scan ? 'Back to Settings' : 'Cancel'}
+                <Button variant="ghost" disabled={busy} onClick={cancel}>
+                    {reviewing && !hasCandidates ? 'Done' : 'Cancel'}
+                </Button>
+                {reviewing && hasCandidates && (
+                    <Button
+                        animateContent={false}
+                        loading={busy}
+                        disabled={choosing || !selected.size}
+                        onClick={() => confirm([...selected])}
+                    >
+                        {selected.size
+                            ? `Import ${selected.size} ${selected.size === 1 ? 'repository' : 'repositories'}`
+                            : 'Import repositories'}
                     </Button>
-                    {scan && showResult && (
-                        <Button
-                            animateContent={false}
-                            disabled={busy || !selected.size}
-                            aria-busy={busy || undefined}
-                            onClick={() => confirm([...selected])}
-                        >
-                            {busy
-                                ? 'Starting import…'
-                                : `Import ${selected.size} ${selected.size === 1 ? 'repository' : 'repositories'}`}
-                        </Button>
-                    )}
-                </div>
+                )}
             </footer>
         </section>
     )

@@ -495,6 +495,9 @@ void app
                             return yield* Effect.fail(new Error('Choose a tracked repository.'))
                         if (command.since > repository.trackingStart)
                             return yield* Effect.fail(new Error('Choose a date before the current history start.'))
+                        // Save the chosen date before admitting background work, even if the source is paused.
+                        if (command.since < repository.trackingStart)
+                            yield* native(() => store.extendTrackingStart(repository.id, command.since))
                         yield* service.startRefresh({
                             repositoryId: command.repositoryId,
                             since: command.since,
@@ -835,6 +838,7 @@ void app
                         )
                         if (result.filePath) {
                             yield* native(async () => writeFile(result.filePath, await store.export(), 'utf8'))
+                            return yield* service.reply({ message: 'Backup exported.' })
                         }
                         break
                     }

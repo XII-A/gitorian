@@ -2,6 +2,8 @@
 
 Use Settings → Connections with simulated providers. Record only redacted requests, account assignments and persisted results.
 
+With no accounts, check that all three cards have aligned logos, titles and Connect buttons with equal spacing between cards. Connecting the first account changes only that Git provider's action to + Add account. Disconnecting its last account restores Connect.
+
 ## GitHub and GitLab
 
 - Connect two GitHub identities and a GitLab account. Verify automatic and manual device-code copy, pending state, scoped cancellation, retry and confirmation. Show the row only after confirmation. Check fallback initials, including emoji and blank names, and access to truncated values.

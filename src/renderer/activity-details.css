@@ -186,7 +186,8 @@
     padding-top: var(--space-6);
     border-top: 1px solid var(--border);
 }
-.hub-detail-section h3 {
+.hub-detail-section > h3,
+.hub-detail-section > :where(.activity-files-heading, .pr-week-heading) > h3 {
     color: var(--foreground);
     margin: 0 0 var(--space-4);
     font-size: var(--text-base);

@@ -8,7 +8,39 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { journal } from './fixtures'
 import { stateSchema, initialState, type Repository, type RepositoryImportProgress } from '../src/shared/model'
-import { hasUnsavedSettings } from '../src/renderer/settings-model'
+import { repositoryPatch, settingsChanges } from '../src/renderer/settings-model'
+
+import { importNotice } from '../src/renderer/background-work'
+
+it('keeps import notifications brief and private and reports partial results once work has finished', () => {
+    const job = { completed: 3, total: 3, message: 'C:\\private\\broken: not a Git repository' }
+    expect(importNotice({ ...job, status: 'running' })).toBeUndefined()
+    expect(importNotice({ ...job, status: 'error' })).toEqual({
+        type: 'error',
+        title: 'Import failed',
+        description: 'Check folder access and try again.'
+    })
+    expect(importNotice({ ...job, status: 'cancelled' })?.title).toBe('Import stopped')
+    expect(importNotice({ ...job, status: 'done', skipped: 1 })).toEqual({
+        type: 'warning',
+        title: '1 folder skipped',
+        description: 'Check the folder and try again.'
+    })
+    expect(importNotice({ ...job, status: 'done', skipped: 2 })?.title).toBe('2 folders skipped')
+    expect(importNotice({ ...job, status: 'done' })).toEqual({ type: 'success', title: 'Import complete' })
+})
+
+it('keeps successful imports quiet on the repository list and only suppresses recoverable warnings there', () => {
+    const job = { status: 'done' as const, completed: 3, total: 3 }
+    const partial = { ...job, skipped: 1, skippedItems: [{ path: 'private/folder', reason: 'unreadable' }] }
+    expect(importNotice(job, true)).toBeUndefined()
+    expect(importNotice(partial, true)).toBeUndefined()
+    expect(importNotice(partial, false)?.title).toBe('1 folder skipped')
+    expect(importNotice({ ...job, skipped: 1 }, true)?.type).toBe('warning')
+    expect(importNotice({ ...job, status: 'error' }, true)?.type).toBe('error')
+    expect(importNotice({ ...job, status: 'cancelled' }, true)?.title).toBe('Import stopped')
+})
+
 it('warns for unsaved preferences, template and repository edits while destination changes apply independently', () => {
     const saved = initialState()
     const repository: Repository = {
@@ -25,7 +57,8 @@ it('warns for unsaved preferences, template and repository edits while destinati
         branches: ['main']
     }
     saved.repositories = [repository]
-    const dirty = (settings = saved.settings, repos = saved.repositories) => hasUnsavedSettings(settings, repos, saved)
+    const dirty = (settings = saved.settings, repos = saved.repositories) =>
+        settingsChanges(settings, repos, saved).dirty
     expect(dirty()).toBe(false)
     for (const patch of [
         { timezone: 'UTC' === saved.settings.timezone ? 'Europe/Istanbul' : 'UTC' },
@@ -54,21 +87,36 @@ it('warns for unsaved preferences, template and repository edits while destinati
     ])
         expect(dirty(saved.settings, [{ ...repository, ...patch }])).toBe(true)
     expect(dirty()).toBe(false)
+    // After a folder is located, fresh tracking and author data should flow through a staged base edit.
+    const original = { ...repository, available: false, removed: true }
+    const patch = repositoryPatch(original, { ...original, base: 'develop' })
+    const located = { ...repository, path: 'new', emails: ['local@example.com'], removed: false }
+    expect({ ...located, ...patch }).toEqual({ ...located, base: 'develop' })
+    expect(repositoryPatch(located, { ...located, emails: [...located.emails] })).toEqual({})
+    const other = { ...repository, id: 'other' }
+    saved.repositories.push(other)
+    const stopped = { ...repository, removed: true }
+    const changes = settingsChanges(
+        { ...saved.settings, refreshMinutes: 0 },
+        [{ ...other, path: 'moved', available: false, branches: ['new'] }, stopped],
+        saved
+    )
+    expect(changes).toEqual({ dirty: true, preferences: true, template: false, repositories: [stopped] })
 })
 it('compares against the latest saved settings and ignores refreshed metadata and object key order', () => {
     const saved = initialState()
     const template = { type: 'doc', content: [{ type: 'heading', attrs: { level: 2, id: 'heading' } }] }
     saved.settings.template = template
     const local = { ...saved.settings, refreshMinutes: saved.settings.refreshMinutes + 1 }
-    expect(hasUnsavedSettings(local, [], saved)).toBe(true)
+    expect(settingsChanges(local, [], saved).dirty).toBe(true)
     saved.settings = { ...local, layout: { ...local.layout, hidden: ['details'] } }
-    expect(hasUnsavedSettings(local, [], saved)).toBe(false)
+    expect(settingsChanges(local, [], saved).dirty).toBe(false)
     expect(
-        hasUnsavedSettings(
+        settingsChanges(
             { ...local, template: { content: [{ attrs: { id: 'heading', level: 2 }, type: 'heading' }], type: 'doc' } },
             [],
             saved
-        )
+        ).dirty
     ).toBe(false)
 })
 const execute = promisify(execFile)
@@ -93,8 +141,17 @@ it('imports only selected working trees from a current scan and resumes stopped 
         expect(app.store.config.repositories).toEqual([])
         expect(app.store.config.repositoryImport).toBeUndefined()
         const first = await run(
-            app.service.importRepositories(scan.id, [...selected, selected[0]], (update) => progress.push(update))
+            app.service.importRepositories(scan.id, [...selected, selected[0]], (update) => {
+                progress.push(update)
+                if (update.stage === 'settled')
+                    expect(app.store.config.repositoryImport).toMatchObject({
+                        id: update.id,
+                        status: 'done',
+                        skipped: 1
+                    })
+            })
         )
+        expect(progress.at(-1)).toEqual({ stage: 'settled', id: first.state.repositoryImport?.id })
         expect(progress[0]).toEqual({ stage: 'discovering', scanned: 0, found: 0 })
         const discovery = progress.filter((update) => update.stage === 'discovering')
         expect(discovery.at(-1)?.found).toBe(4)
@@ -106,7 +163,7 @@ it('imports only selected working trees from a current scan and resumes stopped 
             { stage: 'processing', completed: 3, total: 3 }
         ])
         expect(first.message).toContain('Added 2 repositories.')
-        expect(first.message).toContain('1 unreadable or invalid folders skipped.')
+        expect(first.message).toContain('Skipped 1 unreadable or invalid folder.')
         expect(first.state.repositories.map((repo) => repo.name).sort()).toEqual(['one', 'two'])
         expect(app.store.config.repositoryImport?.total).toBe(3)
         await expect(run(app.service.importRepositories(scan.id, selected))).rejects.toThrow('expired')
@@ -118,7 +175,7 @@ it('imports only selected working trees from a current scan and resumes stopped 
         expect(rescan.repositories.find((item) => item.name === 'two')?.status).toBe('tracked')
         const again = await run(app.service.importRepositories(rescan.id, selected))
         expect(again.message).toContain('Added 0 repositories.')
-        expect(again.message).toContain('Resumed tracking 1.')
+        expect(again.message).toContain('Resumed tracking for 1 repository.')
         expect(again.state.repositories).toHaveLength(2)
         expect(again.state.repositories.find((repo) => repo.id === tracked.id)?.removed).toBe(false)
         const subfolder = join(one, 'src')

@@ -422,8 +422,10 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
         await shot('05-inline-setup')
         await actStep('accounts')
     }
-    await click('Add GitHub account')
+    await click('Connect GitHub')
     await wait(`window.journal.invoke({type:'state'}).then(r=>r.connections.remote)`)
+    await wait(`!!document.querySelector('button[aria-label="Add GitHub account"]')`)
+    await assert(`!!document.querySelector('button[aria-label="Connect GitLab"]')`)
     await closeSettings()
     await resume()
     await assert(`window.journal.invoke({type:'state'}).then(r=>!r.connections.notion)`)

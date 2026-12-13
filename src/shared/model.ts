@@ -579,3 +579,4 @@ export type RepositoryImportProgress =
     | { stage: 'selecting' }
     | { stage: 'discovering'; scanned: number; found: number }
     | { stage: 'processing'; completed: number; total: number }
+    | { stage: 'settled'; id: string }

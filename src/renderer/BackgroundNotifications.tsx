@@ -1,7 +1,7 @@
 import { ImportResults } from './ImportResults'
 import { useEffect, useRef, useState } from 'react'
 import type { Command, Reply, State } from '../shared/model'
-import { activitySources, sourceProblems } from './background-work'
+import { activitySources, importNotice, sourceProblems } from './background-work'
 import { useToastStack } from './components/arc/toast-stack/toast-stack'
 import { Dialog, DialogContent } from './components/arc/dialog/dialog'
 import { ScrollArea } from './components/arc/scroll-area/scroll-area'
@@ -42,14 +42,14 @@ export function BackgroundNotifications({
             )
                 seenProblems.current.delete(key)
         }
+        if (!problems.length || settingsOpen) {
+            dismiss('activity-problems')
+            return
+        }
         let fresh = false
         for (const [key, status] of problems) {
             if (!seenProblems.current.has(key) || seenProblems.current.get(key) !== (status.error ?? '')) fresh = true
             seenProblems.current.set(key, status.error ?? '')
-        }
-        if (!problems.length) {
-            dismiss('activity-problems')
-            return
         }
         const options = {
             type: 'warning' as const,
@@ -59,7 +59,7 @@ export function BackgroundNotifications({
         }
         if (fresh) toast({ id: 'activity-problems', ...options })
         else update('activity-problems', options)
-    }, [state, toast, update, dismiss])
+    }, [state, settingsOpen, toast, update, dismiss])
     const job = state.repositoryImport
     useEffect(() => {
         if (!job) return
@@ -106,18 +106,11 @@ export function BackgroundNotifications({
         }
         if (seen) return
         lastImport.current = key
-        const warning = job.status !== 'done' || !!job.skipped || /skipped/i.test(job.message ?? '')
+        const notice = importNotice(job)
+        if (!notice) return
         const options = {
-            type: job.status === 'error' ? ('error' as const) : warning ? ('warning' as const) : ('success' as const),
-            title:
-                job.status === 'error'
-                    ? 'Repository import failed'
-                    : job.status === 'cancelled'
-                      ? 'Repository import stopped'
-                      : warning
-                        ? 'Repositories imported with skipped items'
-                        : job.message?.split('.')[0] || 'Repository import complete',
-            action: warning ? { label: 'View results', onClick: () => setResultsOpen(true) } : undefined
+            ...notice,
+            action: job.skippedItems?.length ? { label: 'Review', onClick: () => setResultsOpen(true) } : undefined
         }
         if (importToast.current) {
             update(importToast.current, options)
@@ -131,7 +124,12 @@ export function BackgroundNotifications({
     }, [job, settingsOpen, toast, update, dismiss])
     return (
         <Dialog open={resultsOpen} onOpenChange={setResultsOpen}>
-            <DialogContent title="Repository import results" backdrop="dim">
+            <DialogContent
+                title="Skipped folders"
+                className="import-details-dialog"
+                backdrop="dim"
+                aria-describedby={undefined}
+            >
                 <ScrollArea maxHeight="min(60vh, 420px)" label="Import results">
                     <ImportResults job={job} />
                 </ScrollArea>

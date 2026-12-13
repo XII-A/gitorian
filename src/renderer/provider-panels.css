@@ -2,14 +2,21 @@
     gap: var(--space-4);
     padding-bottom: 0;
 }
+.provider-panels > .account-provider.settings-section,
+.settings-section.notion-provider {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+}
 .provider-panels > .account-provider.settings-section {
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-panel);
     gap: 0;
+}
+.settings-section.notion-provider {
+    margin-top: var(--space-4);
+    padding: var(--space-4) var(--space-5);
 }
 .account-provider-heading {
     min-height: 44px;
@@ -18,7 +25,7 @@
     gap: var(--space-4);
     flex-wrap: wrap;
 }
-.account-provider-heading h3 {
+.account-provider-title {
     display: flex;
     align-items: center;
     gap: var(--space-3);
@@ -26,6 +33,7 @@
 }
 .account-provider-logo {
     display: inline-flex;
+    flex: none;
     width: 36px;
     height: 36px;
     align-items: center;
@@ -40,12 +48,16 @@
     background: currentColor;
     mask: url('./assets/github-mark.svg') center / contain no-repeat;
 }
-.account-provider-logo--gitlab {
+.account-provider-logo--gitlab,
+.account-provider-logo--notion {
     background: var(--foreground);
     color: var(--surface-raised);
 }
-.account-add-control {
+.account-add-control,
+.notion-provider .github-signin-surface[data-phase='idle'] {
     --surface: var(--surface-raised);
+}
+.account-add-control {
     min-width: 0;
     max-width: 100%;
     margin-left: auto;
@@ -130,15 +142,4 @@
 .provider-panels .provider-account-list[data-empty='true'] {
     padding: 0;
     box-shadow: none;
-}
-.settings-content > .settings-connections-divider {
-    margin-block: var(--space-4);
-    border-top: 1px solid var(--border-strong);
-}
-.settings-section.notion-provider {
-    margin: 0;
-    padding: var(--space-4) var(--space-5);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-panel);
 }

@@ -139,16 +139,28 @@ export function ProviderConnections({
             if (started === generation.current) setBusy(undefined)
         }
     }
+    const visibleAccounts = state.accounts.filter(
+        (account) =>
+            account.status !== 'disconnected' &&
+            !(account.id === handoff && feedback?.value.kind === 'success' && !feedback.accountId)
+    )
     const signIn = (provider: Provider, account?: State['accounts'][number]) => {
         const connected = !!account && ['connected', 'session'].includes(account.status)
+        const addingAnother = !account && visibleAccounts.some((candidate) => candidate.provider === provider)
         const matches = (target?: { provider: Provider; accountId?: string }) =>
             target?.provider === provider && target.accountId === account?.id
         return (
             <ConnectionSignIn
                 provider={providerName(provider)}
                 connected={connected}
-                idleLabel={account ? 'Reconnect' : '+ Add account'}
-                idleActionLabel={account ? `Reconnect @${account.username}` : `Add ${providerName(provider)} account`}
+                idleLabel={account ? 'Reconnect' : addingAnother ? '+ Add account' : undefined}
+                idleActionLabel={
+                    account
+                        ? `Reconnect @${account.username}`
+                        : addingAnother
+                          ? `Add ${providerName(provider)} account`
+                          : undefined
+                }
                 device={matches(attempt) ? attempt : undefined}
                 feedback={matches(feedback) ? feedback?.value : undefined}
                 notice={matches(attempt) || matches(feedback) ? notice : undefined}
@@ -184,16 +196,11 @@ export function ProviderConnections({
         )
     }
     const accountRows = (provider: Provider) => {
-        const visibleAccounts = state.accounts.filter(
-            (account) =>
-                account.provider === provider &&
-                account.status !== 'disconnected' &&
-                !(account.id === handoff && feedback?.value.kind === 'success' && !feedback.accountId)
-        )
+        const accounts = visibleAccounts.filter((account) => account.provider === provider)
         return (
-            <motion.div layout="position" className="provider-account-list" data-empty={!visibleAccounts.length}>
+            <motion.div layout="position" className="provider-account-list" data-empty={!accounts.length}>
                 <AnimatePresence initial={false} mode="popLayout">
-                    {visibleAccounts.map((account) => {
+                    {accounts.map((account) => {
                         const detail = account.status === 'session' ? 'This session only' : account.emails[0]
                         return (
                             <motion.div
@@ -256,7 +263,7 @@ export function ProviderConnections({
                     key={provider}
                 >
                     <div className="settings-section-heading account-provider-heading">
-                        <h3>
+                        <h3 className="account-provider-title">
                             <ProviderLogo provider={provider} />
                             <span>{providerName(provider)}</span>
                         </h3>
