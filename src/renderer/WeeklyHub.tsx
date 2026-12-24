@@ -10,6 +10,7 @@ import { readableError, sourceProblems } from './background-work'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import {
+    ArrowRight,
     BookOpen,
     Calendar,
     Check,
@@ -40,7 +41,7 @@ import { GettingStarted, type SetupSection } from './GettingStarted'
 import { OnboardingSetupLayout } from './OnboardingSetupLayout'
 import type { useOnboarding } from './use-onboarding'
 import { localDate, shiftWeek, weekOf } from '../shared/model'
-import type { Activity, Command, Reply, State } from '../shared/model'
+import type { Activity, Command, JournalNode, Reply, State } from '../shared/model'
 import { Button } from './components/arc/button/button'
 import { AnimatedCounter } from './components/arc/animated-counter/animated-counter'
 import { DateRangePicker } from './components/arc/date-range-picker/date-range-picker'
@@ -54,12 +55,13 @@ import { ActivityDayFilter, ActivityDayRows, useActivityDays } from './ActivityD
 import { HubActivityDialog, type HubActivityDialogHandle } from './HubActivityDialog'
 import { HeaderAtmosphere } from './HeaderAtmosphere'
 import './hub.css'
-import { offsetDay, journalWeek, weekEntryAction } from './hub-model'
+import { WeekJournal } from './WeekJournal'
+import { draftExcerpt, offsetDay, journalWeek, weekEntryAction } from './hub-model'
 import { useActivityProjection } from './use-activity-projection'
 import { Tooltip } from './components/arc/tooltip/tooltip'
 import { EntryHistory } from './EntryHistory'
 import { useActivityRefresh } from './use-activity-refresh'
-import { useWeekHistory } from './use-week-history'
+import { emptyWeekStatus, useWeekHistory } from './use-week-history'
 import { ScrollArea } from './components/arc/scroll-area/scroll-area'
 import { Skeleton } from './components/arc/skeleton/skeleton'
 
@@ -295,6 +297,36 @@ const dateKey = (date: Date) =>
 const formatDate = (date: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) =>
     dateValue(date).toLocaleDateString('en-US', options)
 
+function QuietWeek({
+    entry,
+    template,
+    onOpen
+}: {
+    entry: ReturnType<typeof weekEntryAction>
+    template: JournalNode
+    onOpen: () => void
+}) {
+    const excerpt = useMemo(() => (entry.draft ? draftExcerpt(entry.draft, template) : ''), [entry.draft, template])
+    const published = entry.published || !!entry.readerId
+    let description = 'What did you learn, plan, or decide this week?'
+    if (published) description = 'Your entry for this week is published.'
+    else if (entry.draft) description = excerpt ? `“${excerpt}”` : 'Pick up where you left off.'
+    return (
+        <header className="hub-quiet">
+            <label htmlFor="hub-quiet-entry" aria-hidden="true">
+                <WeekJournal ink={published ? 120 : excerpt.length} />
+            </label>
+            <h1>{entry.draft || published ? 'Your weekly entry' : 'A quiet week in Git'}</h1>
+            <p dir="auto">{description}</p>
+            <div className="hub-hero-action">
+                <Button id="hub-quiet-entry" aria-label={entry.label} onClick={onOpen} animateContent={false}>
+                    {entry.label} <ArrowRight size={16} aria-hidden="true" />
+                </Button>
+            </div>
+        </header>
+    )
+}
+
 interface Props {
     commandsOpen: boolean
     setCommandsOpen: (open: boolean) => void
@@ -392,6 +424,8 @@ export function WeeklyHub({
     const repositories = state.repositories
     const projection = useActivityProjection(state, start, end)
     const items = projection.items
+    const emptyWeek = !showSetup && onboarding.visibility && !items.length ? emptyWeekStatus(state, start) : undefined
+    const quiet = emptyWeek === 'quiet' && !error
     const highlightRules = useRef<HTMLStyleElement>(null)
     const highlightRepository = useCallback((key: string | null) => {
         if (!highlightRules.current) return
@@ -458,48 +492,21 @@ export function WeeklyHub({
             }
         />
     )
-    const empty = (
+    const noMatches = (
         <div className="hub-empty">
             <GitCommitHorizontal size={26} aria-hidden="true" />
-            <h3>
-                {items.length
-                    ? 'No matching activity'
-                    : loadingWeek
-                      ? 'Loading activity for this week'
-                      : state.repositories.some((repo) => !repo.removed)
-                        ? 'No activity loaded for this week'
-                        : 'No repositories connected'}
-            </h3>
-            <p>
-                {items.length
-                    ? 'Choose another activity filter to see your work.'
-                    : loadingWeek
-                      ? 'Activity will appear here as your repositories finish loading.'
-                      : state.repositories.some((repo) => !repo.removed)
-                        ? 'No activity in this date range. Refresh your repositories or choose another range.'
-                        : 'Connect a repository to gather your commits, requests and reviews here.'}
-            </p>
+            <h3>No matching activity</h3>
+            <p>Choose another activity filter to see your work.</p>
             <Button
                 variant="secondary"
                 size="sm"
-                loading={!items.length && (busy || loadingWeek)}
-                onClick={() =>
-                    items.length
-                        ? (() => {
-                              setTab('all')
-                              projectFilter.clear()
-                              dayFilter.setDay('all')
-                          })()
-                        : state.repositories.some((repo) => !repo.removed)
-                          ? void refresh()
-                          : onSettings()
-                }
+                onClick={() => {
+                    setTab('all')
+                    projectFilter.clear()
+                    dayFilter.setDay('all')
+                }}
             >
-                {items.length
-                    ? 'Show all activity'
-                    : state.repositories.some((repo) => !repo.removed)
-                      ? refreshLabel
-                      : 'Connect a repository'}
+                Show all activity
             </Button>
         </div>
     )
@@ -656,17 +663,19 @@ export function WeeklyHub({
                             </Button>
                         </Alert>
                     )}
-                    <header className="hub-hero">
-                        <p className="hub-period">{period}</p>
-                        <h1>Weekly overview</h1>
-                        <p className="hub-hero-description">
-                            Review your activity, then capture progress, decisions, and anything you want to follow up
-                            on.
-                        </p>
-                        <div className="hub-hero-action">
-                            <Button onClick={openEntry}>{entry.label} →</Button>
-                        </div>
-                    </header>
+                    {!quiet && (
+                        <header className="hub-hero">
+                            <p className="hub-period">{period}</p>
+                            <h1>Weekly overview</h1>
+                            <p className="hub-hero-description">
+                                Review your activity, then capture progress, decisions, and anything you want to follow
+                                up on.
+                            </p>
+                            <div className="hub-hero-action">
+                                <Button onClick={openEntry}>{entry.label} →</Button>
+                            </div>
+                        </header>
+                    )}
 
                     <div className="hub-onboarding-stage">
                         <AnimatePresence initial={false} custom={skipReveal.current}>
@@ -678,6 +687,46 @@ export function WeeklyHub({
                                 <SetupPanel key="setup" reduced={!!reduced}>
                                     <OnboardingSetupLayout>{setup(true)}</OnboardingSetupLayout>
                                 </SetupPanel>
+                            ) : emptyWeek ? (
+                                <motion.div
+                                    key="empty-week"
+                                    className="hub-overview-panel"
+                                    data-overview-region="empty"
+                                    initial={animateReveal ? 'hidden' : false}
+                                    animate="visible"
+                                    variants={overviewReveal(reduced, !animateReveal)}
+                                >
+                                    {quiet ? (
+                                        <QuietWeek
+                                            entry={entry}
+                                            template={state.settings.template}
+                                            onOpen={openEntry}
+                                        />
+                                    ) : emptyWeek === 'unconnected' ? (
+                                        <div className="hub-empty">
+                                            <h2>No repositories connected</h2>
+                                            <p>
+                                                Connect a repository to gather your commits, requests and reviews here.
+                                            </p>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() => onSetup('repositories')}
+                                            >
+                                                Connect a repository
+                                            </Button>
+                                        </div>
+                                    ) : error ? null : emptyWeek === 'loading' || busy ? (
+                                        <Skeleton label="Loading activity for this week" lines={3} />
+                                    ) : (
+                                        <div className="hub-empty">
+                                            <h2>Activity is incomplete for this week</h2>
+                                            <Button variant="secondary" size="sm" onClick={onSources}>
+                                                Review activity sources
+                                            </Button>
+                                        </div>
+                                    )}
+                                </motion.div>
                             ) : (
                                 <motion.div
                                     key="overview"
@@ -759,7 +808,7 @@ export function WeeklyHub({
                                                         </Button>
                                                     </div>
                                                 ) : (
-                                                    empty
+                                                    noMatches
                                                 )}
                                             </section>
                                             <aside>
@@ -788,12 +837,10 @@ export function WeeklyHub({
                     </div>
                 </div>
                 <div className="hub-sr-only" role="status">
-                    {selection.items.length} activities from {period}
+                    {emptyWeek ? '' : `${selection.items.length} activities from ${period}`}
                 </div>
                 <div className="hub-sr-only" role="status">
-                    {onboarding.visibility === 'complete' && !showSetup
-                        ? 'Setup complete. Your weekly stats are now available.'
-                        : ''}
+                    {onboarding.visibility === 'complete' && !showSetup ? 'Setup complete.' : ''}
                 </div>
                 <JournalCommandPalette
                     open={commandsOpen}

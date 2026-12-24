@@ -58,6 +58,9 @@ app.on('browser-window-created', (_, window) => {
             await evaluate(`document.querySelector('[aria-label="Refresh activity"]').click()`)
             await waitFor(`document.querySelector('.journal-notifications')?.textContent.includes('No activity found')`)
             const emptyToast = await evaluate(`document.querySelector('.journal-notifications').innerText`)
+            await waitFor(`document.querySelector('.hub-quiet h1')?.textContent === 'A quiet week in Git'`)
+            if (await evaluate(`!!document.querySelector('.hub-stats,.hub-thread-layout,.hub-period,.hub-footer')`))
+                throw new Error('An empty week still shows the activity dashboard')
             if (await evaluate(`!!document.querySelector('[aria-label="Activity sources"]')`))
                 throw new Error('Healthy sources button is visible')
 
@@ -72,6 +75,8 @@ app.on('browser-window-created', (_, window) => {
                 `Array.from(document.querySelectorAll('button')).find(button=>button.textContent==='Apply').click()`
             )
             await waitFor(`document.querySelectorAll('.hub-activity').length===5`)
+            if (await evaluate(`!!document.querySelector('.hub-quiet')`))
+                throw new Error('Quiet week remained visible after loading earlier activity')
             const historicalWeekMs = Date.now() - started
             if (await evaluate(`!!document.querySelector('[aria-label="Activity sources"]')`))
                 throw new Error('Cached history exposes healthy sources')

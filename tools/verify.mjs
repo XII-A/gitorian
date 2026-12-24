@@ -134,7 +134,7 @@ const journeys = {
             'layout.json',
             inline ? 'completion-motion.json' : 'dismiss-motion.json',
             inline ? '05-inline-setup.png' : '05-resume-popover.png',
-            '09-complete-stats.png',
+            '09-complete-quiet-week.png',
             'preferences.json',
             'persisted-repositories.json'
         ]

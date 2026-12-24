@@ -49,7 +49,7 @@ app.on('browser-window-created', (_, window) => {
             })
             await wait(`!!document.querySelector('[aria-label="Dismiss setup"]')`)
             await js(`document.querySelector('[aria-label="Dismiss setup"]').click()`)
-            await wait('!!document.querySelector(".hub-filters")')
+            await wait('!!document.querySelector(".hub-setup-trigger")')
             record({ setup: await js(`window.journal.invoke({type:'addRepository'})`) })
             await new Promise((done) => {
                 window.webContents.once('did-finish-load', done)

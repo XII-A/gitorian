@@ -748,7 +748,18 @@ app.on('browser-window-created', (_, window) => {
                 notionStarts = 1
                 failPageSearch = false
                 failPageSelection = false
-                await onboardingJourney({ window, directory, output, js, wait, assert, click, approveNotion, record })
+                await onboardingJourney({
+                    window,
+                    directory,
+                    output,
+                    js,
+                    wait,
+                    assert,
+                    click,
+                    approveNotion,
+                    record,
+                    capture
+                })
                 writeFileSync(join(output, 'http-requests.json'), JSON.stringify(requests, null, 2))
                 finishSmoke(true)
                 return

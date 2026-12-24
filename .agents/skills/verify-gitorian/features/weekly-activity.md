@@ -11,6 +11,12 @@ Exercise both Weekly Hub and Workspace when behavior is shared. The week picker,
 - `pnpm verify citations` covers the palette. Scroll past one viewport, then use arrows, Home and End. The highlighted result must stay fully visible while search keeps focus.
 - `pnpm smoke:week-history` covers Hub navigation. Refresh an empty current week, check the empty notification, choose **2 weeks ago** and apply. Expect five fixture activities. Repeat manually from Workspace. Check date-range caps across a month boundary, selected-week persistence and warm navigation without refetching covered history.
 
+## Quiet weeks
+
+With a tracked repository and a fully loaded empty week, check **A quiet week in Git**, one date selector and one writing action. The summary, timeline, filters, chart and repository sidebar should be absent. Check the pencil tip, rings and page edges in both themes, at the native minimum and at 200% zoom. With reduced motion, hover and press should leave the illustration still.
+
+Click the journal, write a sentence, wait for the save acknowledgement and return to Hub. Check the excerpt and **Continue** after reload. Use Enter on the writing action to reopen the same draft. A published week should offer **Open**. Check loading and failed sources separately. Return to a populated week and filter to zero results. The controls and **Show all activity** should remain available.
+
 ## Filters and scrolling
 
 Click a day bar, waffle cell or legend item twice to filter and reset. Repeat with arrows and Enter or Space. Verify counts for kind, search, Day and multiple Projects, including duplicate names. Clear search and reset to All projects. Open weekly line totals by keyboard. Review exclusions, unavailable counts and partial coverage separately from per-file totals.

@@ -2,12 +2,12 @@ import { useEffect, useRef } from 'react'
 import type { Command, Reply, State } from '../shared/model'
 import { gitConfiguration, contributionConfiguration } from '../shared/activity-history'
 
-function missingSources(state: State, since: string) {
+function weekSources(state: State, since: string) {
     return state.repositories.flatMap((repository) => {
         if (repository.removed) return []
         const sources = ['git']
         if (repository.accountId) sources.push('remote')
-        return sources.flatMap((source) => {
+        return sources.map((source) => {
             const status = state.acquisition?.[`${source}:${repository.id}`]
             const configuration =
                 source === 'git' ? gitConfiguration(repository, state) : contributionConfiguration(repository, state)
@@ -16,9 +16,20 @@ function missingSources(state: State, since: string) {
                 status.historySince > since ||
                 status.historyTimezone !== state.settings.timezone ||
                 status.configuration !== configuration
-            return missing ? [status] : []
+            return { status, missing }
         })
     })
+}
+
+/** An empty projection can precede the page reply or a repository's first successful read. */
+export function emptyWeekStatus(state: State, since: string) {
+    const sources = weekSources(state, since)
+    if (!sources.length) return 'unconnected'
+    if (state.activityPage?.since !== since || state.activityPage.next) return 'loading'
+    if (sources.some(({ status }) => status && (status.error || !['idle', 'running'].includes(status.status))))
+        return 'incomplete'
+    if (sources.some(({ status }) => status?.status === 'running' || status?.windowEnd)) return 'loading'
+    return sources.some(({ missing }) => missing) ? 'incomplete' : 'quiet'
 }
 
 /** Navigation reads the cache immediately and acquires missing coverage silently. */
@@ -47,7 +58,7 @@ export function useWeekHistory(
         if (disabled) return
         const until = new Date(Date.parse(since) + 6 * 86400000).toISOString().slice(0, 10)
         void run({ type: 'view', view: { since, until } }).then(() => {
-            if (missingSources(latest.current, since).length) void run({ type: 'loadWeek', since })
+            if (weekSources(latest.current, since).some(({ missing }) => missing)) void run({ type: 'loadWeek', since })
         })
     }, [run, since, repositories, accounts, timezone, disabled])
     const next = state.activityPage?.since === since ? state.activityPage.next : undefined
@@ -63,8 +74,9 @@ export function useWeekHistory(
     return (
         !disabled &&
         (!!next ||
-            missingSources(state, since).some(
-                (status) => status?.status === 'running' || (status?.status === 'idle' && !!status.windowEnd)
+            weekSources(state, since).some(
+                ({ missing, status }) =>
+                    missing && (status?.status === 'running' || (status?.status === 'idle' && !!status.windowEnd))
             ))
     )
 }

@@ -132,6 +132,76 @@
 .hub-hero-action {
     margin-top: var(--space-5);
 }
+.hub-quiet {
+    padding-block: clamp(var(--space-8), calc(43dvh - 236px), 320px) var(--space-10);
+    text-align: center;
+}
+.hub-quiet h1 {
+    margin: 0;
+    font-size: clamp(var(--text-2xl), 4.6vw, var(--text-3xl));
+    font-weight: 520;
+    line-height: var(--leading-display);
+    letter-spacing: -0.045em;
+}
+.hub-quiet p {
+    max-width: 48ch;
+    margin: var(--space-3) auto 0;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+.hub-quiet .hub-hero-action {
+    margin-block-start: var(--space-6);
+}
+.hub-quiet label {
+    display: block;
+    width: min(100%, clamp(240px, 39vw, 320px));
+    margin: 0 auto var(--space-4);
+    cursor: pointer;
+}
+.week-journal {
+    display: block;
+    width: 100%;
+    fill: var(--surface);
+    stroke: var(--text-secondary);
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+.week-journal :is(path, rect, circle) {
+    vector-effect: non-scaling-stroke;
+}
+.journal-paper {
+    fill: var(--surface-muted);
+}
+.journal-wire-outline {
+    stroke: var(--surface);
+    stroke-width: 3;
+}
+.journal-detail {
+    fill: none;
+    stroke: color-mix(in srgb, var(--text-muted) 72%, var(--surface));
+    stroke-width: 0.75;
+}
+.journal-highlight {
+    fill: var(--foreground);
+    stroke: var(--foreground);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .journal-pencil {
+        transition: transform var(--duration-fast) var(--ease-enter);
+    }
+    .journal-book {
+        transition: transform 60ms ease-out;
+    }
+    .hub-quiet label:active .journal-book {
+        transform: translateY(4px);
+    }
+    @media (hover: hover) and (pointer: fine) {
+        .hub-quiet:has(label:hover, button:hover) .journal-pencil {
+            transform: translate(2px, -4px);
+        }
+    }
+}
 .hub-section-heading {
     min-height: var(--control-height-sm);
     display: flex;

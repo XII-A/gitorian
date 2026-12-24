@@ -70,7 +70,7 @@ app.on('browser-window-created', (_, window) => {
                 window.webContents.once('did-finish-load', done)
                 window.webContents.reload()
             })
-            await wait('!!document.querySelector(".hub-filters")')
+            await wait('!!document.querySelector(".hub-setup-trigger")')
             for (const sample of samples)
                 record({ sample, setup: await js(`window.journal.invoke({type:'addRepository'})`) })
             await new Promise((done) => {
