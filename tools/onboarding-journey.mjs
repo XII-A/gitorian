@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 
 /** Runs inside the existing provider-boundary fixture, through the real renderer, preload and store. */
-export async function onboardingJourney({ window, directory, output, js, wait, assert, click, record }) {
+export async function onboardingJourney({ window, directory, output, js, wait, assert, click, record, capture }) {
     if (process.env.GITORIAN_VERIFY_ONBOARDING_DISCLOSURE === '1') {
         await onboardingDisclosureJourney({ window, output, js, wait })
         return
@@ -54,7 +54,7 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
                 `document.querySelector('.hub-setup-trigger').matches(':hover') && !document.querySelector('.hub-utility-icons button:hover')`
             )
             await pause(200)
-            writeFileSync(join(output, `header-${stage}-hover.png`), (await window.webContents.capturePage()).toPNG())
+            writeFileSync(join(output, `header-${stage}-hover.png`), (await capture()).toPNG())
         }
     }
     const startRevealTrace = async () => {
@@ -71,7 +71,7 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
                         properties:node.getAnimations().flatMap(a=>a.effect.getKeyframes().flatMap(frame=>Object.keys(frame).filter(k=>!['offset','computedOffset','easing','composite'].includes(k))))};
                 };
                 const setup=document.querySelector('.hub-onboarding-panel');
-                frames.push({time:performance.now()-started,stats:region('stats'),activity:region('activity'),
+                frames.push({time:performance.now()-started,empty:region('empty'),
                     setup:setup?{opacity:Number(getComputedStyle(setup).opacity),transform:getComputedStyle(setup).transform,inert:setup.inert}:null});
                 window.__revealTrace.frame=requestAnimationFrame(sample);
             };sample();
@@ -87,30 +87,29 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
             JSON.stringify({ reducedMotion, instant, frames: trace }, null, 2)
         )
         const metrics = {}
-        for (const region of ['stats', 'activity']) {
-            const shown = trace.filter((frame) => frame[region]?.opacity > 0.01)
-            const middle = shown.filter((frame) => frame[region].opacity < 0.99)
-            const final = shown.at(-1)?.[region]
-            if (!final || final.opacity < 0.99) throw new Error(`${name}: ${region} never settled`)
-            const positions = shown.map((frame) => frame[region].layoutTop)
-            const drift = Math.max(...positions) - Math.min(...positions)
-            if (drift > 1) throw new Error(`${name}: ${region} jumped ${drift}px during reveal`)
-            if (!instant && middle.length < 2)
-                throw new Error(`${name}: ${region} appeared without a visible transition`)
-            if (instant && middle.length) throw new Error(`${name}: keyboard dismissal animated`)
-            if (
-                (reducedMotion || instant) &&
-                shown.some((frame) => !['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(frame[region].transform))
+
+        const shown = trace.filter((frame) => frame.empty?.opacity > 0.01)
+        const middle = shown.filter((frame) => frame.empty.opacity < 0.99)
+        const final = shown.at(-1)?.empty
+        if (!final || final.opacity < 0.99) throw new Error(`${name}: empty overview never settled`)
+        const positions = shown.map((frame) => frame.empty.layoutTop)
+        const drift = Math.max(...positions) - Math.min(...positions)
+        if (drift > 1) throw new Error(`${name}: empty overview jumped ${drift}px during reveal`)
+        if (!instant && middle.length < 2)
+            throw new Error(`${name}: empty overview appeared without a visible transition`)
+        if (instant && middle.length) throw new Error(`${name}: keyboard dismissal animated`)
+        if (
+            (reducedMotion || instant) &&
+            shown.some((frame) => !['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(frame.empty.transform))
+        )
+            throw new Error(`${name}: movement in reduced/keyboard mode`)
+        if (
+            shown.some((frame) =>
+                frame.empty.properties.some((property) => !['opacity', 'transform'].includes(property))
             )
-                throw new Error(`${name}: movement in reduced/keyboard mode`)
-            if (
-                shown.some((frame) =>
-                    frame[region].properties.some((property) => !['opacity', 'transform'].includes(property))
-                )
-            )
-                throw new Error(`${name}: a reveal animated layout properties`)
-            metrics[region] = { intermediateFrames: middle.length, layoutDrift: drift, firstShown: shown[0].time }
-        }
+        )
+            throw new Error(`${name}: a reveal animated layout properties`)
+        metrics.empty = { intermediateFrames: middle.length, layoutDrift: drift, firstShown: shown[0].time }
         if (trace.some((frame) => frame.setup && frame.setup.opacity < 0.99 && !frame.setup.inert))
             throw new Error('Outgoing setup retained interactive controls')
         if (
@@ -138,7 +137,7 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
     }
     const shot = async (name) => {
         await pause(300)
-        writeFileSync(join(output, `${name}.png`), (await window.webContents.capturePage()).toPNG())
+        writeFileSync(join(output, `${name}.png`), (await capture()).toPNG())
         record({ screenshot: `${name}.png`, text: await js('document.body.innerText') })
     }
     const key = await js(`window.journal.invoke({type:'state'}).then(r=>'gitorian:onboarding:v1:'+r.state.restoreId)`)
@@ -363,7 +362,7 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
             window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
             window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' })
             window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
-            await wait(`!!document.querySelector('.hub-thread-layout')`)
+            await wait(`!!document.querySelector('.hub-empty')`)
             await finishRevealTrace('keyboard-dismiss', true)
             await assert("document.activeElement?.matches('.hub-setup-trigger')")
             record({ fixture: 'Reset only onboarding visibility to exercise pointer dismissal independently' })
@@ -376,11 +375,12 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
         await startRevealTrace()
         await pointerDismiss()
         await pause(60)
-        writeFileSync(join(output, 'reveal-in-flight.png'), (await window.webContents.capturePage()).toPNG())
+        writeFileSync(join(output, 'reveal-in-flight.png'), (await capture()).toPNG())
         await pause(90)
-        writeFileSync(join(output, 'reveal-entering.png'), (await window.webContents.capturePage()).toPNG())
+        writeFileSync(join(output, 'reveal-entering.png'), (await capture()).toPNG())
         await finishRevealTrace('dismiss')
-        await wait(`!!document.querySelector('.hub-stats') && !!document.querySelector('.hub-setup-trigger')`)
+        await wait(`!!document.querySelector('.hub-empty') && !!document.querySelector('.hub-setup-trigger')`)
+        await assert(`!document.querySelector('.hub-stats,.hub-thread-layout,.hub-quiet')`)
         await shot('04-dismissed')
         await checkHeaderShape('continue-setup')
         await reload()
@@ -390,7 +390,7 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
         await assert(`!document.querySelector('.hub-setup-popover [aria-label="Dismiss setup"]')`)
         await click('Hide checklist')
         await wait(`${setupCard}.dataset.hidden==='true'`)
-        await assert(`!!document.querySelector('.hub-thread-layout')`)
+        await assert(`!!document.querySelector('.hub-empty')`)
         await click('Show checklist')
         await wait(`${setupCard}.dataset.hidden!=='true'`)
         await assert(`!document.querySelector('.hub-activity-preview')`)
@@ -455,10 +455,10 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
     await closeSettings()
     if (inline) await finishRevealTrace('completion')
     await wait(
-        `!!document.querySelector('.hub-stats') && !document.querySelector('.hub-setup-trigger') && !${setupCard}`
+        `!!document.querySelector('.hub-quiet') && !document.querySelector('.hub-setup-trigger') && !${setupCard}`
     )
     await assert(`!document.querySelector('.hub-activity-preview')`)
-    await shot('09-complete-stats')
+    await shot('09-complete-quiet-week')
     await reload()
     await assert(`!document.querySelector('.hub-setup-trigger') && !${setupCard}`)
     await assert(`localStorage.getItem(${JSON.stringify(key)})==='complete'`)
@@ -479,8 +479,8 @@ export async function onboardingJourney({ window, directory, output, js, wait, a
     // Existing-user migration precondition: populated profile with no onboarding preference.
     await js(`localStorage.removeItem(${JSON.stringify(key)})`)
     await reload()
-    await assert(
-        `!!document.querySelector('.hub-stats') && !document.querySelector('.hub-setup-trigger') && !${setupCard}`
+    await wait(
+        `!!document.querySelector('.hub-quiet') && !document.querySelector('.hub-setup-trigger') && !${setupCard}`
     )
     await assert(`localStorage.getItem(${JSON.stringify(key)})==='existing'`)
     await shot('10-existing-profile')

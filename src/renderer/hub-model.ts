@@ -1,4 +1,5 @@
-import type { State } from '../shared/model'
+import type { Draft, JournalNode, State } from '../shared/model'
+import { plainText } from '../shared/notion-format'
 
 export function offsetDay(date: string, offset: number) {
     const value = new Date(`${date}T12:00:00Z`)
@@ -16,11 +17,21 @@ export function draftForWeek(state: State, week: string) {
     return state.drafts.filter((draft) => draft.week === week).at(-1)
 }
 
+export function draftExcerpt(draft: Draft, template: JournalNode) {
+    const prompts = new Set(template.content?.map((block) => plainText(block).trim()))
+    const writing = draft.body.content
+        ?.map((block) => plainText(block).trim())
+        .find((text) => text && !prompts.has(text))
+    const title = draft.title === `${draft.week} – ${offsetDay(draft.week, 6)}` ? '' : draft.title.trim()
+    const text = Array.from(writing || title)
+    return text.length > 78 ? text.slice(0, 78).join('') + '…' : text.join('')
+}
+
 export function weekEntryAction(state: State, week: string, currentWeek: string) {
     const draft = draftForWeek(state, week)
     const end = offsetDay(week, 6)
     const target = week === currentWeek ? 'this week’s entry' : 'entry'
-    if (draft?.publishedEntryId) return { label: `Open ${target}` }
+    if (draft?.publishedEntryId) return { label: `Open ${target}`, published: true }
     if (
         draft &&
         (draft.version > 1 ||
@@ -28,7 +39,7 @@ export function weekEntryAction(state: State, week: string, currentWeek: string)
             (draft.title.trim() && draft.title !== `${week} – ${end}`) ||
             JSON.stringify(draft.body) !== JSON.stringify(state.settings.template))
     )
-        return { label: `Continue ${target}` }
+        return { label: `Continue ${target}`, draft }
     const publishedId =
         (state.activityPage?.since === week && state.activityPage.publishedEntryId) ||
         state.entries.find((entry) => entry.date.slice(0, 10) >= week && entry.date.slice(0, 10) <= end)?.id

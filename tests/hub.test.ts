@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { initialState } from '../src/shared/model'
+import { gitConfiguration } from '../src/shared/activity-history'
+import { emptyWeekStatus } from '../src/renderer/use-week-history'
 import type { Activity } from '../src/shared/model'
-import { journalWeek, offsetDay, weekEntryAction } from '../src/renderer/hub-model'
+import { journalWeek, offsetDay, weekEntryAction, draftExcerpt } from '../src/renderer/hub-model'
 import { projectActivityRange, rangeActivities } from '../src/renderer/activity-projection'
 import { shortcutLabels } from '../src/renderer/journal-shortcuts'
 import { sampleState } from './workspace-fixture'
@@ -18,6 +20,46 @@ it.each([
         next: 'Alt+→',
         refresh: 'F5'
     })
+})
+
+it('only confirms a quiet week after the selected page and all tracked sources are covered', () => {
+    const week = '2026-10-05'
+    const state = initialState()
+    expect(emptyWeekStatus(state, week)).toBe('unconnected')
+    const [repo, removed] = sampleState(week).repositories
+    state.repositories = [repo, { ...removed, removed: true }]
+    const git = {
+        status: 'idle' as const,
+        configuration: gitConfiguration(repo, state),
+        historySince: week,
+        historyTimezone: state.settings.timezone
+    }
+    state.acquisition = { ['git:' + repo.id]: git }
+    expect(emptyWeekStatus(state, week)).toBe('loading')
+    state.activityPage = { since: week, until: '2026-10-11', next: { id: 'more', instant: 1 } }
+    expect(emptyWeekStatus(state, week)).toBe('loading')
+    state.activityPage.next = undefined
+    expect(emptyWeekStatus(state, week)).toBe('quiet')
+    state.acquisition['git:' + repo.id] = { ...git, status: 'error', error: 'git failed' }
+    expect(emptyWeekStatus(state, week)).toBe('incomplete')
+    state.acquisition['git:' + repo.id] = { ...git, status: 'running' }
+    expect(emptyWeekStatus(state, week)).toBe('loading')
+    state.acquisition['git:' + repo.id] = git
+    repo.accountId = 'new-account'
+    expect(emptyWeekStatus(state, week)).not.toBe('quiet')
+})
+
+it('previews the writing without repeating template prompts or splitting emoji', () => {
+    const state = sampleState('2026-10-05')
+    const draft = state.drafts[0]
+    state.settings.template = { type: 'doc', content: [draft.body.content![0]] }
+    draft.body.content = [
+        ...state.settings.template.content!,
+        { type: 'paragraph', content: [{ type: 'text', text: '📝'.repeat(90) }] }
+    ]
+    expect(draftExcerpt(draft, state.settings.template)).toBe('📝'.repeat(78) + '…')
+    draft.body = state.settings.template
+    expect(draftExcerpt(draft, state.settings.template)).toBe(draft.title)
 })
 
 it('opens the writing or publication belonging to the viewed week', () => {
